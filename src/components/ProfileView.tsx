@@ -2,7 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { Bell, Check, LogOut, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { getAttendancePercent } from '../lib/bunkCalculator';
-import { NotificationCategory, StudentNotification, StudentProfile, Subject } from '../types/campus';
+import {
+  DEFAULT_CLASSES_START_DATE,
+  NotificationCategory,
+  StudentNotification,
+  StudentProfile,
+  Subject,
+} from '../types/campus';
 
 interface ProfileViewProps {
   profile: StudentProfile | null;
@@ -15,6 +21,7 @@ interface ProfileViewProps {
     rollNumber: string;
     targetAttendance: number;
     currentCgpa: number;
+    classesStartDate?: string;
     notificationsEnabled: boolean;
     examAlertsEnabled: boolean;
     attendanceAlertsEnabled: boolean;
@@ -44,6 +51,9 @@ export function ProfileView({
   const [rollNumber, setRollNumber] = useState(profile?.rollNumber ?? '');
   const [targetAttendance, setTargetAttendance] = useState(profile?.targetAttendance ?? 75);
   const [currentCgpa, setCurrentCgpa] = useState(profile?.currentCgpa ?? 8.5);
+  const [classesStartDate, setClassesStartDate] = useState(
+    profile?.classesStartDate || DEFAULT_CLASSES_START_DATE
+  );
   const [notificationsEnabled, setNotificationsEnabled] = useState(
     profile?.notificationsEnabled ?? true
   );
@@ -66,6 +76,7 @@ export function ProfileView({
     setRollNumber(profile.rollNumber);
     setTargetAttendance(profile.targetAttendance);
     setCurrentCgpa(profile.currentCgpa);
+    setClassesStartDate(profile.classesStartDate || DEFAULT_CLASSES_START_DATE);
     setNotificationsEnabled(profile.notificationsEnabled);
     setExamAlertsEnabled(profile.examAlertsEnabled);
     setAttendanceAlertsEnabled(profile.attendanceAlertsEnabled);
@@ -84,6 +95,7 @@ export function ProfileView({
         rollNumber,
         targetAttendance,
         currentCgpa,
+        classesStartDate,
         notificationsEnabled,
         examAlertsEnabled,
         attendanceAlertsEnabled,
@@ -245,6 +257,24 @@ export function ProfileView({
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums"
                 />
               </label>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+            <label className="space-y-1 text-xs font-medium text-slate-700">
+              <span>Classes Start Date</span>
+              <input
+                type="date"
+                required
+                value={classesStartDate}
+                onChange={(e) => setClassesStartDate(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono tabular-nums"
+              />
+            </label>
+            <div className="flex items-end pb-1">
+              <p className="text-xs text-slate-500">
+                Dates before your classes start date are excluded from attendance counts.
+              </p>
             </div>
           </div>
 

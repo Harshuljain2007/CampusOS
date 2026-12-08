@@ -9,7 +9,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { StudentProfile } from '../types/campus';
+import { DEFAULT_CLASSES_START_DATE, StudentProfile } from '../types/campus';
 
 export async function ensureStudentProfile(user: User): Promise<StudentProfile> {
   const ref = doc(db, 'students', user.uid);
@@ -32,6 +32,7 @@ export async function ensureStudentProfile(user: User): Promise<StudentProfile> 
       examAlertsEnabled: true,
       attendanceAlertsEnabled: true,
       seededDemo: false,
+      classesStartDate: DEFAULT_CLASSES_START_DATE,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };

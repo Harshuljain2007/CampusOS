@@ -18,7 +18,7 @@ import { ProgressView } from './components/ProgressView';
 import { SplashScreen } from './components/SplashScreen';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { useCampusData } from './hooks/useCampusData';
-import { CollegeSubTab, NavSection } from './types/campus';
+import { CollegeSubTab, DEFAULT_CLASSES_START_DATE, NavSection } from './types/campus';
 
 const NAV_ITEMS: Array<{
   id: NavSection;
@@ -207,6 +207,7 @@ function CampusOSWorkspace() {
                   notes={campus.notes}
                   attendanceLogs={campus.attendanceLogs}
                   holidays={campus.holidays}
+                  classesStartDate={campus.profile?.classesStartDate || DEFAULT_CLASSES_START_DATE}
                   onAddSubject={campus.addSubject}
                   onMarkAttendance={campus.markSubjectAttendance}
                   onLogDailyAttendance={campus.logDailyAttendance}

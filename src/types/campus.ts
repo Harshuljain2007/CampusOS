@@ -33,6 +33,8 @@ export const FIELD_LIMITS = {
   SKILL_ITEM_MAX: 40,
 } as const;
 
+export const DEFAULT_CLASSES_START_DATE = '2026-12-09';
+
 export interface StudentProfile {
   uid: string;
   displayName: string;
@@ -46,6 +48,7 @@ export interface StudentProfile {
   examAlertsEnabled: boolean;
   attendanceAlertsEnabled: boolean;
   seededDemo: boolean;
+  classesStartDate?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

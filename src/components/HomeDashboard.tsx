@@ -21,6 +21,7 @@ import {
   AttendanceLogStatus,
   CollegeSubTab,
   DayOfWeek,
+  DEFAULT_CLASSES_START_DATE,
   Exam,
   Holiday,
   NavSection,
@@ -203,6 +204,14 @@ export function HomeDashboard({
   };
 
   const firstName = profile?.displayName?.split(' ')[0] || 'Student';
+  const classesStartDate = profile?.classesStartDate || DEFAULT_CLASSES_START_DATE;
+  const isBeforeClassesStart = todayIso < classesStartDate;
+  const formattedStartDate = new Date(`${classesStartDate}T12:00:00`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const daysToStart = Math.max(0, daysUntilDate(classesStartDate));
   const todayDisplayName =
     todayCode !== null
       ? DAY_LABELS[todayCode]
@@ -390,7 +399,9 @@ export function HomeDashboard({
                   {todayDisplayName}&apos;s Classes ({todayIso})
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {isTodayWeekend
+                  {isBeforeClassesStart
+                    ? `Classes start from ${formattedStartDate} · Today is not counted in attendance`
+                    : isTodayWeekend
                     ? 'Saturday & Sunday are off days — excluded from attendance'
                     : todayHoliday
                     ? `${todayHoliday.reason} — day excluded from attendance`
@@ -398,7 +409,8 @@ export function HomeDashboard({
                 </p>
               </div>
               <div className="flex items-center gap-2.5 shrink-0">
-                {!isTodayWeekend &&
+                {!isBeforeClassesStart &&
+                  !isTodayWeekend &&
                   (todayHoliday ? (
                     <button
                       type="button"
@@ -429,7 +441,34 @@ export function HomeDashboard({
               </div>
             </div>
 
-            {isTodayWeekend ? (
+            {isBeforeClassesStart ? (
+              <div className="py-8 text-center space-y-2.5 border-t border-slate-100">
+                <Calendar className="w-7 h-7 text-blue-600 mx-auto" />
+                <p className="text-sm font-semibold text-slate-900">
+                  Classes Start on {formattedStartDate}
+                  {daysToStart === 1 ? ' (Tomorrow)' : daysToStart > 1 ? ` (in ${daysToStart} days)` : ''}
+                </p>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Today ({todayIso}) is before your semester start date, so no lectures or absences are counted yet. Attendance begins from {formattedStartDate}.
+                </p>
+                <div className="flex items-center justify-center gap-4 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('college', 'timetable')}
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                  >
+                    Review Mon–Fri Timetable
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('profile')}
+                    className="text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                  >
+                    Change Start Date
+                  </button>
+                </div>
+              </div>
+            ) : isTodayWeekend ? (
               <div className="py-8 text-center space-y-2 border-t border-slate-100">
                 <CalendarOff className="w-7 h-7 text-slate-300 mx-auto" />
                 <p className="text-sm font-medium text-slate-800">

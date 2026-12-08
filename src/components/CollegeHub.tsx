@@ -49,6 +49,7 @@ interface CollegeHubProps {
   notes: StudyMaterial[];
   attendanceLogs: AttendanceLog[];
   holidays: Holiday[];
+  classesStartDate: string;
   onAddSubject: (input: {
     code: string;
     name: string;
@@ -151,6 +152,7 @@ export function CollegeHub({
   notes,
   attendanceLogs,
   holidays,
+  classesStartDate,
   onAddSubject,
   onMarkAttendance,
   onLogDailyAttendance,
@@ -246,6 +248,7 @@ export function CollegeHub({
 
   const selectedDateWeekday: DayOfWeek | null = JS_DAY_TO_CODE[selectedDateDayIdx] ?? null;
   const isSelectedWeekend = selectedDateWeekday === null;
+  const isBeforeClassesStart = logDate < classesStartDate;
 
   const selectedDateHoliday = useMemo(
     () => holidays.find((h) => h.date === logDate) ?? null,
@@ -843,6 +846,15 @@ export function CollegeHub({
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {logDate < classesStartDate && (
+                      <button
+                        type="button"
+                        onClick={() => setLogDate(classesStartDate)}
+                        className="px-3 py-1.5 min-h-[36px] rounded-lg bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                      >
+                        Start ({classesStartDate})
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setLogDate(getTodayIso())}
@@ -860,7 +872,7 @@ export function CollegeHub({
                 </div>
 
                 {/* Holiday / Chutti Bar */}
-                {!isSelectedWeekend && (
+                {!isBeforeClassesStart && !isSelectedWeekend && (
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                     {selectedDateHoliday ? (
                       <>
@@ -906,7 +918,24 @@ export function CollegeHub({
                   </div>
                 )}
 
-                {isSelectedWeekend ? (
+                {isBeforeClassesStart ? (
+                  <div className="py-8 text-center space-y-2 border border-blue-100 rounded-xl bg-blue-50/40">
+                    <Calendar className="w-7 h-7 text-blue-600 mx-auto" />
+                    <p className="text-sm font-semibold text-slate-900">
+                      Classes Start from {classesStartDate}
+                    </p>
+                    <p className="text-xs text-slate-600 max-w-md mx-auto">
+                      {logDate} is before your semester start date ({classesStartDate}), so no classes are scheduled or counted yet.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setLogDate(classesStartDate)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+                    >
+                      <span>Jump to {classesStartDate}</span>
+                    </button>
+                  </div>
+                ) : isSelectedWeekend ? (
                   <div className="py-8 text-center space-y-2 border border-slate-100 rounded-xl bg-slate-50/50">
                     <CalendarOff className="w-7 h-7 text-slate-400 mx-auto" />
                     <p className="text-sm font-semibold text-slate-800">

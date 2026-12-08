@@ -25,6 +25,7 @@ import {
   AttendanceLog,
   AttendanceLogStatus,
   DayOfWeek,
+  DEFAULT_CLASSES_START_DATE,
   Exam,
   ExamType,
   FIELD_LIMITS,
@@ -263,6 +264,7 @@ export function useCampusData() {
       rollNumber: string;
       targetAttendance: number;
       currentCgpa: number;
+      classesStartDate?: string;
       notificationsEnabled: boolean;
       examAlertsEnabled: boolean;
       attendanceAlertsEnabled: boolean;
@@ -273,6 +275,10 @@ export function useCampusData() {
       if (!cleanName || !cleanBranch) {
         throw new Error('Display name and branch are required.');
       }
+      const startDate =
+        patch.classesStartDate && FIELD_LIMITS.DATE_REGEX.test(patch.classesStartDate)
+          ? patch.classesStartDate
+          : profile?.classesStartDate || DEFAULT_CLASSES_START_DATE;
       const path = `students/${uid}`;
       try {
         await updateDoc(doc(db, 'students', uid), {
@@ -282,6 +288,7 @@ export function useCampusData() {
           rollNumber: patch.rollNumber.trim().slice(0, FIELD_LIMITS.ROLL_MAX),
           targetAttendance: Math.min(100, Math.max(50, Number(patch.targetAttendance) || 75)),
           currentCgpa: Math.min(10, Math.max(0, Number(patch.currentCgpa) || 0)),
+          classesStartDate: startDate,
           notificationsEnabled: Boolean(patch.notificationsEnabled),
           examAlertsEnabled: Boolean(patch.examAlertsEnabled),
           attendanceAlertsEnabled: Boolean(patch.attendanceAlertsEnabled),
@@ -291,7 +298,7 @@ export function useCampusData() {
         handleFirestoreError(err, OperationType.UPDATE, path);
       }
     },
-    [uid]
+    [uid, profile?.classesStartDate]
   );
 
   const addSubject = useCallback(
@@ -797,6 +804,10 @@ export function useCampusData() {
       if (!FIELD_LIMITS.DATE_REGEX.test(date)) {
         throw new Error('Date must be in YYYY-MM-DD format.');
       }
+      const classesStartDate = profile?.classesStartDate || DEFAULT_CLASSES_START_DATE;
+      if (date < classesStartDate) {
+        throw new Error(`Classes start from ${classesStartDate}. Dates before semester start cannot be logged.`);
+      }
       const dayOfWeekIdx = new Date(`${date}T12:00:00`).getDay();
       if (dayOfWeekIdx === 0 || dayOfWeekIdx === 6) {
         throw new Error('Saturday and Sunday are weekend off days and are excluded from attendance.');
@@ -863,7 +874,7 @@ export function useCampusData() {
         handleFirestoreError(err, OperationType.WRITE, `students/${uid}/attendanceLogs/${logId}`);
       }
     },
-    [uid, holidays]
+    [uid, holidays, profile?.classesStartDate]
   );
 
   const deleteAttendanceLog = useCallback(
