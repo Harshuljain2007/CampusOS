@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, Send, Sparkles, Trash2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { parseApiJson } from '../lib/apiClient';
 import { AiChatMessage, StudentProfile, Subject } from '../types/campus';
 
 type TutorMode = 'EXPLAIN' | 'QUIZ' | 'SUMMARY' | 'SOLVE';
@@ -162,7 +163,7 @@ export function AiTutorView({
         }),
       });
 
-      const data = (await resp.json()) as { reply?: string; error?: string };
+      const data = await parseApiJson<{ reply?: string; error?: string }>(resp);
       if (!resp.ok || !data.reply) {
         throw new Error(data.error || 'Failed to get response from Gemini AI Tutor.');
       }

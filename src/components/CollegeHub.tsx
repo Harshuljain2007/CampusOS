@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { parseApiJson } from '../lib/apiClient';
 import {
   daysUntilDate,
   formatTime12h,
@@ -565,7 +566,7 @@ export function CollegeHub({
           daysRemaining: Math.max(1, daysUntilDate(exam.examDate)),
         }),
       });
-      const data = (await resp.json()) as StudyPlanResult & { error?: string };
+      const data = await parseApiJson<StudyPlanResult & { error?: string }>(resp);
       if (!resp.ok) {
         throw new Error(data.error || 'Could not generate study plan.');
       }
