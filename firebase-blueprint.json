@@ -1,0 +1,587 @@
+{
+  "entities": {
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Root student academic profile and preference settings.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "semester": {
+          "type": "integer"
+        },
+        "rollNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "targetAttendance": {
+          "type": "number"
+        },
+        "currentCgpa": {
+          "type": "number"
+        },
+        "notificationsEnabled": {
+          "type": "boolean"
+        },
+        "examAlertsEnabled": {
+          "type": "boolean"
+        },
+        "attendanceAlertsEnabled": {
+          "type": "boolean"
+        },
+        "seededDemo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "branch",
+        "semester",
+        "rollNumber",
+        "targetAttendance",
+        "currentCgpa",
+        "notificationsEnabled",
+        "examAlertsEnabled",
+        "attendanceAlertsEnabled",
+        "seededDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Course enrolled by the student with live attendance and credit metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "faculty": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "credits": {
+          "type": "number"
+        },
+        "attendedClasses": {
+          "type": "integer"
+        },
+        "totalClasses": {
+          "type": "integer"
+        },
+        "targetPercentage": {
+          "type": "number"
+        },
+        "colorHex": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "gradePoint": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "code",
+        "name",
+        "faculty",
+        "credits",
+        "attendedClasses",
+        "totalClasses",
+        "targetPercentage",
+        "colorHex",
+        "gradePoint",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TimetableSlot": {
+      "title": "TimetableSlot",
+      "description": "Weekly class schedule slot linked to a student subject.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "subjectCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "dayOfWeek": {
+          "type": "string",
+          "enum": ["MON", "TUE", "WED", "THU", "FRI", "SAT"]
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+        },
+        "room": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "slotType": {
+          "type": "string",
+          "enum": ["LECTURE", "LAB", "TUTORIAL"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "subjectId",
+        "subjectName",
+        "subjectCode",
+        "dayOfWeek",
+        "startTime",
+        "endTime",
+        "room",
+        "slotType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Assignment": {
+      "title": "Assignment",
+      "description": "Coursework assignment or lab submission item.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 30,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["HIGH", "MEDIUM", "LOW"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "IN_PROGRESS", "COMPLETED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "subjectId",
+        "subjectName",
+        "title",
+        "description",
+        "dueDate",
+        "priority",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Exam": {
+      "title": "Exam",
+      "description": "Upcoming exam, quiz, or practical assessment reminder.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "examType": {
+          "type": "string",
+          "enum": ["MID_SEM", "END_SEM", "PRACTICAL", "QUIZ"]
+        },
+        "examDate": {
+          "type": "string",
+          "maxLength": 30,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "examTime": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "venue": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "syllabus": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "preparedPercent": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "subjectId",
+        "subjectName",
+        "title",
+        "examType",
+        "examDate",
+        "examTime",
+        "venue",
+        "syllabus",
+        "preparedPercent",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyMaterial": {
+      "title": "StudyMaterial",
+      "description": "Lecture notes, study guides, and external reference links.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "resourceUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "materialType": {
+          "type": "string",
+          "enum": ["NOTE", "SLIDES", "PAPER", "LINK"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "subjectId",
+        "subjectName",
+        "title",
+        "content",
+        "resourceUrl",
+        "materialType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoadmapMilestone": {
+      "title": "RoadmapMilestone",
+      "description": "B.Tech AI & Data Science learning roadmap milestone.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "phase": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "orderIndex": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["NOT_STARTED", "IN_PROGRESS", "COMPLETED"]
+        },
+        "skills": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "phase",
+        "title",
+        "description",
+        "orderIndex",
+        "status",
+        "skills",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudentNotification": {
+      "title": "StudentNotification",
+      "description": "In-app alert for attendance, upcoming exams, and deadlines.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "category": {
+          "type": "string",
+          "enum": ["ATTENDANCE", "EXAM", "ASSIGNMENT", "SYSTEM"]
+        },
+        "isRead": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "message",
+        "category",
+        "isRead",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AiChatMessage": {
+      "title": "AiChatMessage",
+      "description": "Persisted Gemini AI Tutor conversation turn.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"]
+        },
+        "subjectContext": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "role",
+        "subjectContext",
+        "content",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentProfile" },
+      "description": "Root student profile document owned strictly by studentId."
+    },
+    "/students/{studentId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Student enrolled subjects and attendance counters."
+    },
+    "/students/{studentId}/timetable/{slotId}": {
+      "schema": { "$ref": "#/entities/TimetableSlot" },
+      "description": "Weekly timetable schedule slots."
+    },
+    "/students/{studentId}/assignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/Assignment" },
+      "description": "Student assignments and deadlines."
+    },
+    "/students/{studentId}/exams/{examId}": {
+      "schema": { "$ref": "#/entities/Exam" },
+      "description": "Upcoming exam reminders and preparation status."
+    },
+    "/students/{studentId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/StudyMaterial" },
+      "description": "Student notes and study material links."
+    },
+    "/students/{studentId}/roadmap/{milestoneId}": {
+      "schema": { "$ref": "#/entities/RoadmapMilestone" },
+      "description": "AI & Data Science learning roadmap milestones."
+    },
+    "/students/{studentId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/StudentNotification" },
+      "description": "Student alerts and notifications."
+    },
+    "/students/{studentId}/aiChats/{messageId}": {
+      "schema": { "$ref": "#/entities/AiChatMessage" },
+      "description": "Persisted Gemini AI Tutor chat history."
+    }
+  }
+}

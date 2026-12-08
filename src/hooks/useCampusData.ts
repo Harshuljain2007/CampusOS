@@ -1,0 +1,793 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { useAuth } from '../contexts/AuthContext';
+import { isValidHttpUrl } from '../lib/bunkCalculator';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { ensureStudentProfile, seedBTechStarterWorkspace } from '../lib/seedCampusData';
+import {
+  AiChatMessage,
+  Assignment,
+  AssignmentStatus,
+  DayOfWeek,
+  Exam,
+  ExamType,
+  FIELD_LIMITS,
+  MaterialType,
+  MilestoneStatus,
+  NotificationCategory,
+  PriorityLevel,
+  RoadmapMilestone,
+  SlotType,
+  StudentNotification,
+  StudentProfile,
+  StudyMaterial,
+  Subject,
+  TimetableSlot,
+} from '../types/campus';
+
+export function useCampusData() {
+  const { user, authReady } = useAuth();
+  const uid = user?.uid ?? null;
+
+  const [loading, setLoading] = useState(true);
+  const [seeding, setSeeding] = useState(false);
+  const [profile, setProfile] = useState<StudentProfile | null>(null);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [timetable, setTimetable] = useState<TimetableSlot[]>([]);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [notes, setNotes] = useState<StudyMaterial[]>([]);
+  const [roadmap, setRoadmap] = useState<RoadmapMilestone[]>([]);
+  const [notifications, setNotifications] = useState<StudentNotification[]>([]);
+  const [aiChats, setAiChats] = useState<AiChatMessage[]>([]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (!uid || !user) {
+      setProfile(null);
+      setSubjects([]);
+      setTimetable([]);
+      setAssignments([]);
+      setExams([]);
+      setNotes([]);
+      setRoadmap([]);
+      setNotifications([]);
+      setAiChats([]);
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+
+    ensureStudentProfile(user)
+      .then((loaded) => {
+        if (!cancelled) {
+          setProfile(loaded);
+          setLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setLoading(false);
+          throw err;
+        }
+      });
+
+    const unsubs: Array<() => void> = [];
+
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'students', uid),
+        (snap) => {
+          if (snap.exists()) {
+            setProfile(snap.data() as StudentProfile);
+          }
+        },
+        (err) => handleFirestoreError(err, OperationType.GET, `students/${uid}`)
+      )
+    );
+
+    const subPath = (col: string) => `students/${uid}/${col}`;
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, subPath('subjects')), where('ownerId', '==', uid), limit(30)),
+        (snap) => {
+          const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Subject, 'id'>) }));
+          rows.sort((a, b) => a.code.localeCompare(b.code));
+          setSubjects(rows);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, subPath('subjects'))
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, subPath('timetable')), where('ownerId', '==', uid), limit(60)),
+        (snap) => {
+          const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TimetableSlot, 'id'>) }));
+          rows.sort((a, b) => a.startTime.localeCompare(b.startTime));
+          setTimetable(rows);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, subPath('timetable'))
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, subPath('assignments')), where('ownerId', '==', uid), limit(50)),
+        (snap) => {
+          const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Assignment, 'id'>) }));
+          rows.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+          setAssignments(rows);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, subPath('assignments'))
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, subPath('exams')), where('ownerId', '==', uid), limit(30)),
+        (snap) => {
+          const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Exam, 'id'>) }));
+          rows.sort((a, b) => a.examDate.localeCompare(b.examDate));
+          setExams(rows);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, subPath('exams'))
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, subPath('notes')), where('ownerId', '==', uid), limit(50)),
+        (snap) => {
+          const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StudyMaterial, 'id'>) }));
+          setNotes(rows);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, subPath('notes'))
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(
+          collection(db, subPath('roadmap')),
+          where('ownerId', '==', uid),
+          orderBy('orderIndex', 'asc'),
+          limit(40)
+        ),
+        (snap) => {
+          const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RoadmapMilestone, 'id'>) }));
+          setRoadmap(rows);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, subPath('roadmap'))
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, subPath('notifications')), where('ownerId', '==', uid), limit(30)),
+        (snap) => {
+          const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StudentNotification, 'id'>) }));
+          setNotifications(rows);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, subPath('notifications'))
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(
+          collection(db, subPath('aiChats')),
+          where('ownerId', '==', uid),
+          orderBy('createdAt', 'asc'),
+          limit(60)
+        ),
+        (snap) => {
+          const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AiChatMessage, 'id'>) }));
+          setAiChats(rows);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, subPath('aiChats'))
+      )
+    );
+
+    return () => {
+      cancelled = true;
+      for (const unsub of unsubs) {
+        unsub();
+      }
+    };
+  }, [authReady, uid, user]);
+
+  const loadStarterWorkspace = useCallback(async () => {
+    if (!uid) return;
+    setSeeding(true);
+    try {
+      await seedBTechStarterWorkspace(uid);
+    } finally {
+      setSeeding(false);
+    }
+  }, [uid]);
+
+  const updateProfile = useCallback(
+    async (patch: {
+      displayName: string;
+      branch: string;
+      semester: number;
+      rollNumber: string;
+      targetAttendance: number;
+      currentCgpa: number;
+      notificationsEnabled: boolean;
+      examAlertsEnabled: boolean;
+      attendanceAlertsEnabled: boolean;
+    }) => {
+      if (!uid) return;
+      const cleanName = patch.displayName.trim().slice(0, FIELD_LIMITS.DISPLAY_NAME_MAX);
+      const cleanBranch = patch.branch.trim().slice(0, FIELD_LIMITS.BRANCH_MAX);
+      if (!cleanName || !cleanBranch) {
+        throw new Error('Display name and branch are required.');
+      }
+      const path = `students/${uid}`;
+      try {
+        await updateDoc(doc(db, 'students', uid), {
+          displayName: cleanName,
+          branch: cleanBranch,
+          semester: Math.min(8, Math.max(1, Math.round(patch.semester))),
+          rollNumber: patch.rollNumber.trim().slice(0, FIELD_LIMITS.ROLL_MAX),
+          targetAttendance: Math.min(100, Math.max(50, Number(patch.targetAttendance) || 75)),
+          currentCgpa: Math.min(10, Math.max(0, Number(patch.currentCgpa) || 0)),
+          notificationsEnabled: Boolean(patch.notificationsEnabled),
+          examAlertsEnabled: Boolean(patch.examAlertsEnabled),
+          attendanceAlertsEnabled: Boolean(patch.attendanceAlertsEnabled),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const addSubject = useCallback(
+    async (input: {
+      code: string;
+      name: string;
+      faculty: string;
+      credits: number;
+      attendedClasses: number;
+      totalClasses: number;
+      targetPercentage: number;
+      colorHex: string;
+      gradePoint: number;
+    }) => {
+      if (!uid) return;
+      const code = input.code.trim().toUpperCase().slice(0, FIELD_LIMITS.SUBJECT_CODE_MAX);
+      const name = input.name.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX);
+      if (!code || !name) throw new Error('Subject code and name are required.');
+      const total = Math.min(500, Math.max(0, Math.round(input.totalClasses)));
+      const attended = Math.min(total, Math.max(0, Math.round(input.attendedClasses)));
+      const colorHex = FIELD_LIMITS.HEX_REGEX.test(input.colorHex) ? input.colorHex : '#2563EB';
+      const path = `students/${uid}/subjects`;
+      try {
+        await addDoc(collection(db, path), {
+          ownerId: uid,
+          code,
+          name,
+          faculty: input.faculty.trim().slice(0, FIELD_LIMITS.FACULTY_MAX),
+          credits: Math.min(6, Math.max(1, Number(input.credits) || 3)),
+          attendedClasses: attended,
+          totalClasses: total,
+          targetPercentage: Math.min(100, Math.max(50, Number(input.targetPercentage) || 75)),
+          colorHex,
+          gradePoint: Math.min(10, Math.max(0, Number(input.gradePoint) || 8.5)),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const markSubjectAttendance = useCallback(
+    async (subject: Subject, attendedDelta: number, totalDelta: number) => {
+      if (!uid) return;
+      const nextTotal = Math.min(500, Math.max(0, subject.totalClasses + totalDelta));
+      const nextAttended = Math.min(nextTotal, Math.max(0, subject.attendedClasses + attendedDelta));
+      const path = `students/${uid}/subjects/${subject.id}`;
+      try {
+        await updateDoc(doc(db, 'students', uid, 'subjects', subject.id), {
+          attendedClasses: nextAttended,
+          totalClasses: nextTotal,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const updateSubjectDetails = useCallback(
+    async (
+      subjectId: string,
+      patch: {
+        code: string;
+        name: string;
+        faculty: string;
+        credits: number;
+        attendedClasses: number;
+        totalClasses: number;
+        targetPercentage: number;
+        colorHex: string;
+        gradePoint: number;
+      }
+    ) => {
+      if (!uid) return;
+      const total = Math.min(500, Math.max(0, Math.round(patch.totalClasses)));
+      const attended = Math.min(total, Math.max(0, Math.round(patch.attendedClasses)));
+      const path = `students/${uid}/subjects/${subjectId}`;
+      try {
+        await updateDoc(doc(db, 'students', uid, 'subjects', subjectId), {
+          code: patch.code.trim().toUpperCase().slice(0, FIELD_LIMITS.SUBJECT_CODE_MAX),
+          name: patch.name.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+          faculty: patch.faculty.trim().slice(0, FIELD_LIMITS.FACULTY_MAX),
+          credits: Math.min(6, Math.max(1, Number(patch.credits) || 3)),
+          attendedClasses: attended,
+          totalClasses: total,
+          targetPercentage: Math.min(100, Math.max(50, Number(patch.targetPercentage) || 75)),
+          colorHex: FIELD_LIMITS.HEX_REGEX.test(patch.colorHex) ? patch.colorHex : '#2563EB',
+          gradePoint: Math.min(10, Math.max(0, Number(patch.gradePoint) || 8.5)),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const deleteSubject = useCallback(
+    async (subjectId: string) => {
+      if (!uid) return;
+      const path = `students/${uid}/subjects/${subjectId}`;
+      try {
+        await deleteDoc(doc(db, 'students', uid, 'subjects', subjectId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [uid]
+  );
+
+  const addTimetableSlot = useCallback(
+    async (input: {
+      subjectId: string;
+      subjectName: string;
+      subjectCode: string;
+      dayOfWeek: DayOfWeek;
+      startTime: string;
+      endTime: string;
+      room: string;
+      slotType: SlotType;
+    }) => {
+      if (!uid) return;
+      if (!FIELD_LIMITS.TIME_REGEX.test(input.startTime) || !FIELD_LIMITS.TIME_REGEX.test(input.endTime)) {
+        throw new Error('Start and end times must use HH:MM 24-hour format.');
+      }
+      const path = `students/${uid}/timetable`;
+      try {
+        await addDoc(collection(db, path), {
+          ownerId: uid,
+          subjectId: input.subjectId,
+          subjectName: input.subjectName.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+          subjectCode: input.subjectCode.trim().slice(0, FIELD_LIMITS.SUBJECT_CODE_MAX),
+          dayOfWeek: input.dayOfWeek,
+          startTime: input.startTime,
+          endTime: input.endTime,
+          room: input.room.trim().slice(0, FIELD_LIMITS.ROOM_MAX),
+          slotType: input.slotType,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const deleteTimetableSlot = useCallback(
+    async (slotId: string) => {
+      if (!uid) return;
+      const path = `students/${uid}/timetable/${slotId}`;
+      try {
+        await deleteDoc(doc(db, 'students', uid, 'timetable', slotId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [uid]
+  );
+
+  const addAssignment = useCallback(
+    async (input: {
+      subjectId: string;
+      subjectName: string;
+      title: string;
+      description: string;
+      dueDate: string;
+      priority: PriorityLevel;
+    }) => {
+      if (!uid) return;
+      const title = input.title.trim().slice(0, FIELD_LIMITS.TITLE_MAX);
+      if (!title || !FIELD_LIMITS.DATE_REGEX.test(input.dueDate)) {
+        throw new Error('Assignment title and valid YYYY-MM-DD due date are required.');
+      }
+      const path = `students/${uid}/assignments`;
+      try {
+        await addDoc(collection(db, path), {
+          ownerId: uid,
+          subjectId: input.subjectId,
+          subjectName: input.subjectName.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+          title,
+          description: input.description.trim().slice(0, FIELD_LIMITS.DESC_MAX),
+          dueDate: input.dueDate,
+          priority: input.priority,
+          status: 'PENDING' as AssignmentStatus,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const updateAssignmentStatus = useCallback(
+    async (assignmentId: string, status: AssignmentStatus) => {
+      if (!uid) return;
+      const path = `students/${uid}/assignments/${assignmentId}`;
+      try {
+        await updateDoc(doc(db, 'students', uid, 'assignments', assignmentId), {
+          status,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const deleteAssignment = useCallback(
+    async (assignmentId: string) => {
+      if (!uid) return;
+      const path = `students/${uid}/assignments/${assignmentId}`;
+      try {
+        await deleteDoc(doc(db, 'students', uid, 'assignments', assignmentId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [uid]
+  );
+
+  const addExam = useCallback(
+    async (input: {
+      subjectId: string;
+      subjectName: string;
+      title: string;
+      examType: ExamType;
+      examDate: string;
+      examTime: string;
+      venue: string;
+      syllabus: string;
+    }) => {
+      if (!uid) return;
+      const title = input.title.trim().slice(0, FIELD_LIMITS.TITLE_MAX);
+      if (!title || !FIELD_LIMITS.DATE_REGEX.test(input.examDate)) {
+        throw new Error('Exam title and valid YYYY-MM-DD exam date are required.');
+      }
+      const path = `students/${uid}/exams`;
+      try {
+        await addDoc(collection(db, path), {
+          ownerId: uid,
+          subjectId: input.subjectId,
+          subjectName: input.subjectName.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+          title,
+          examType: input.examType,
+          examDate: input.examDate,
+          examTime: input.examTime.trim().slice(0, 20),
+          venue: input.venue.trim().slice(0, 60),
+          syllabus: input.syllabus.trim().slice(0, FIELD_LIMITS.SYLLABUS_MAX),
+          preparedPercent: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const updateExamPrepared = useCallback(
+    async (examId: string, preparedPercent: number) => {
+      if (!uid) return;
+      const clamped = Math.min(100, Math.max(0, Math.round(preparedPercent)));
+      const path = `students/${uid}/exams/${examId}`;
+      try {
+        await updateDoc(doc(db, 'students', uid, 'exams', examId), {
+          preparedPercent: clamped,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const deleteExam = useCallback(
+    async (examId: string) => {
+      if (!uid) return;
+      const path = `students/${uid}/exams/${examId}`;
+      try {
+        await deleteDoc(doc(db, 'students', uid, 'exams', examId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [uid]
+  );
+
+  const addNote = useCallback(
+    async (input: {
+      subjectId: string;
+      subjectName: string;
+      title: string;
+      content: string;
+      resourceUrl: string;
+      materialType: MaterialType;
+    }) => {
+      if (!uid) return;
+      const title = input.title.trim().slice(0, FIELD_LIMITS.TITLE_MAX);
+      const resourceUrl = input.resourceUrl.trim().slice(0, FIELD_LIMITS.URL_MAX);
+      if (!title) throw new Error('Note title is required.');
+      if (!isValidHttpUrl(resourceUrl)) {
+        throw new Error('Resource URL must start with http:// or https://');
+      }
+      const path = `students/${uid}/notes`;
+      try {
+        await addDoc(collection(db, path), {
+          ownerId: uid,
+          subjectId: input.subjectId,
+          subjectName: input.subjectName.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+          title,
+          content: input.content.trim().slice(0, FIELD_LIMITS.CONTENT_MAX),
+          resourceUrl,
+          materialType: input.materialType,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const deleteNote = useCallback(
+    async (noteId: string) => {
+      if (!uid) return;
+      const path = `students/${uid}/notes/${noteId}`;
+      try {
+        await deleteDoc(doc(db, 'students', uid, 'notes', noteId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [uid]
+  );
+
+  const addRoadmapMilestone = useCallback(
+    async (input: {
+      phase: string;
+      title: string;
+      description: string;
+      skills: string[];
+    }) => {
+      if (!uid) return;
+      const title = input.title.trim().slice(0, FIELD_LIMITS.TITLE_MAX);
+      const phase = input.phase.trim().slice(0, FIELD_LIMITS.PHASE_MAX);
+      if (!title || !phase) throw new Error('Phase and title are required.');
+      const cleanSkills = input.skills
+        .map((s) => s.trim().slice(0, FIELD_LIMITS.SKILL_ITEM_MAX))
+        .filter(Boolean)
+        .slice(0, FIELD_LIMITS.SKILLS_MAX_ITEMS);
+      const nextOrder = roadmap.length > 0 ? Math.max(...roadmap.map((r) => r.orderIndex)) + 1 : 1;
+      const path = `students/${uid}/roadmap`;
+      try {
+        await addDoc(collection(db, path), {
+          ownerId: uid,
+          phase,
+          title,
+          description: input.description.trim().slice(0, FIELD_LIMITS.ROADMAP_DESC_MAX),
+          orderIndex: Math.min(100, nextOrder),
+          status: 'NOT_STARTED' as MilestoneStatus,
+          skills: cleanSkills,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [uid, roadmap]
+  );
+
+  const updateMilestoneStatus = useCallback(
+    async (milestoneId: string, status: MilestoneStatus) => {
+      if (!uid) return;
+      const path = `students/${uid}/roadmap/${milestoneId}`;
+      try {
+        await updateDoc(doc(db, 'students', uid, 'roadmap', milestoneId), {
+          status,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const deleteRoadmapMilestone = useCallback(
+    async (milestoneId: string) => {
+      if (!uid) return;
+      const path = `students/${uid}/roadmap/${milestoneId}`;
+      try {
+        await deleteDoc(doc(db, 'students', uid, 'roadmap', milestoneId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [uid]
+  );
+
+  const createNotification = useCallback(
+    async (input: { title: string; message: string; category: NotificationCategory }) => {
+      if (!uid) return;
+      const path = `students/${uid}/notifications`;
+      try {
+        await addDoc(collection(db, path), {
+          ownerId: uid,
+          title: input.title.trim().slice(0, 140),
+          message: input.message.trim().slice(0, 500),
+          category: input.category,
+          isRead: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const markNotificationRead = useCallback(
+    async (notificationId: string, isRead = true) => {
+      if (!uid) return;
+      const path = `students/${uid}/notifications/${notificationId}`;
+      try {
+        await updateDoc(doc(db, 'students', uid, 'notifications', notificationId), {
+          isRead,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const deleteNotification = useCallback(
+    async (notificationId: string) => {
+      if (!uid) return;
+      const path = `students/${uid}/notifications/${notificationId}`;
+      try {
+        await deleteDoc(doc(db, 'students', uid, 'notifications', notificationId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [uid]
+  );
+
+  const saveAiChatMessage = useCallback(
+    async (role: 'user' | 'assistant', subjectContext: string, content: string) => {
+      if (!uid) return;
+      const path = `students/${uid}/aiChats`;
+      try {
+        await addDoc(collection(db, path), {
+          ownerId: uid,
+          role,
+          subjectContext: subjectContext.trim().slice(0, 100),
+          content: content.trim().slice(0, FIELD_LIMITS.CONTENT_MAX),
+          createdAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const deleteAiChatMessage = useCallback(
+    async (messageId: string) => {
+      if (!uid) return;
+      const path = `students/${uid}/aiChats/${messageId}`;
+      try {
+        await deleteDoc(doc(db, 'students', uid, 'aiChats', messageId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [uid]
+  );
+
+  return {
+    loading,
+    seeding,
+    profile,
+    subjects,
+    timetable,
+    assignments,
+    exams,
+    notes,
+    roadmap,
+    notifications,
+    aiChats,
+    loadStarterWorkspace,
+    updateProfile,
+    addSubject,
+    markSubjectAttendance,
+    updateSubjectDetails,
+    deleteSubject,
+    addTimetableSlot,
+    deleteTimetableSlot,
+    addAssignment,
+    updateAssignmentStatus,
+    deleteAssignment,
+    addExam,
+    updateExamPrepared,
+    deleteExam,
+    addNote,
+    deleteNote,
+    addRoadmapMilestone,
+    updateMilestoneStatus,
+    deleteRoadmapMilestone,
+    createNotification,
+    markNotificationRead,
+    deleteNotification,
+    saveAiChatMessage,
+    deleteAiChatMessage,
+  };
+}
