@@ -1,7 +1,7 @@
 export type NavSection = 'home' | 'college' | 'tutor' | 'progress' | 'profile';
 export type CollegeSubTab = 'subjects' | 'timetable' | 'assignments' | 'exams' | 'notes';
 
-export type DayOfWeek = 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI' | 'SAT';
+export type DayOfWeek = 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI';
 export type SlotType = 'LECTURE' | 'LAB' | 'TUTORIAL';
 export type PriorityLevel = 'HIGH' | 'MEDIUM' | 'LOW';
 export type AssignmentStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
@@ -154,5 +154,28 @@ export interface AiChatMessage {
   role: 'user' | 'assistant';
   subjectContext: string;
   content: string;
+  createdAt?: unknown;
+}
+
+export type AttendanceLogStatus = 'PRESENT' | 'ABSENT' | 'CANCELLED';
+
+export interface AttendanceLog {
+  id: string;
+  ownerId: string;
+  subjectId: string;
+  subjectName: string;
+  subjectCode: string;
+  date: string;
+  slotKey: string;
+  status: AttendanceLogStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Holiday {
+  id: string;
+  ownerId: string;
+  date: string;
+  reason: string;
   createdAt?: unknown;
 }

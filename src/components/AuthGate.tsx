@@ -1,5 +1,6 @@
 import { BookOpen, Calculator, CalendarClock, GraduationCap, Sparkles, ArrowRight } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { CampusLogo } from './CampusLogo';
 
 export function AuthGate() {
   const { signInWithGoogle, signingIn, authError } = useAuth();
@@ -7,9 +8,7 @@ export function AuthGate() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-between">
       <header className="max-w-6xl w-full mx-auto px-6 py-5 flex items-center justify-between gap-8">
-        <span className="text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 font-display">
-          CampusOS
-        </span>
+        <CampusLogo size="md" />
         <span className="text-sm text-slate-500 hidden sm:inline">
           B.Tech Artificial Intelligence &amp; Data Science
         </span>

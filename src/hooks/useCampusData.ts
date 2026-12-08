@@ -8,7 +8,9 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
 } from 'firebase/firestore';
@@ -20,10 +22,13 @@ import {
   AiChatMessage,
   Assignment,
   AssignmentStatus,
+  AttendanceLog,
+  AttendanceLogStatus,
   DayOfWeek,
   Exam,
   ExamType,
   FIELD_LIMITS,
+  Holiday,
   MaterialType,
   MilestoneStatus,
   NotificationCategory,
@@ -52,6 +57,8 @@ export function useCampusData() {
   const [roadmap, setRoadmap] = useState<RoadmapMilestone[]>([]);
   const [notifications, setNotifications] = useState<StudentNotification[]>([]);
   const [aiChats, setAiChats] = useState<AiChatMessage[]>([]);
+  const [attendanceLogs, setAttendanceLogs] = useState<AttendanceLog[]>([]);
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -65,6 +72,8 @@ export function useCampusData() {
       setRoadmap([]);
       setNotifications([]);
       setAiChats([]);
+      setAttendanceLogs([]);
+      setHolidays([]);
       setLoading(false);
       return;
     }
@@ -201,6 +210,30 @@ export function useCampusData() {
           setAiChats(rows);
         },
         (err) => handleFirestoreError(err, OperationType.LIST, subPath('aiChats'))
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, subPath('attendanceLogs')), where('ownerId', '==', uid), limit(120)),
+        (snap) => {
+          const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttendanceLog, 'id'>) }));
+          rows.sort((a, b) => b.date.localeCompare(a.date));
+          setAttendanceLogs(rows);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, subPath('attendanceLogs'))
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, subPath('holidays')), where('ownerId', '==', uid), limit(120)),
+        (snap) => {
+          const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Holiday, 'id'>) }));
+          rows.sort((a, b) => b.date.localeCompare(a.date));
+          setHolidays(rows);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, subPath('holidays'))
       )
     );
 
@@ -753,6 +786,227 @@ export function useCampusData() {
     [uid]
   );
 
+  const logDailyAttendance = useCallback(
+    async (
+      subject: Subject,
+      date: string,
+      slotKey: string,
+      nextStatus: AttendanceLogStatus
+    ) => {
+      if (!uid) return;
+      if (!FIELD_LIMITS.DATE_REGEX.test(date)) {
+        throw new Error('Date must be in YYYY-MM-DD format.');
+      }
+      const dayOfWeekIdx = new Date(`${date}T12:00:00`).getDay();
+      if (dayOfWeekIdx === 0 || dayOfWeekIdx === 6) {
+        throw new Error('Saturday and Sunday are weekend off days and are excluded from attendance.');
+      }
+      if (holidays.some((h) => h.date === date)) {
+        throw new Error('This date is marked as a holiday. Remove the holiday status to log lectures.');
+      }
+      const cleanSlotKey = slotKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'daily';
+      const logId = `${date}_${subject.id}_${cleanSlotKey}`.slice(0, 128);
+      const logRef = doc(db, 'students', uid, 'attendanceLogs', logId);
+      const subjectRef = doc(db, 'students', uid, 'subjects', subject.id);
+
+      const getAttendedDelta = (s: AttendanceLogStatus | null) => (s === 'PRESENT' ? 1 : 0);
+      const getTotalDelta = (s: AttendanceLogStatus | null) =>
+        s === 'PRESENT' || s === 'ABSENT' ? 1 : 0;
+
+      try {
+        await runTransaction(db, async (tx) => {
+          const [logSnap, subSnap] = await Promise.all([tx.get(logRef), tx.get(subjectRef)]);
+          if (!subSnap.exists()) {
+            throw new Error('Subject record not found.');
+          }
+          const oldStatus = logSnap.exists()
+            ? ((logSnap.data() as { status: AttendanceLogStatus }).status ?? null)
+            : null;
+          if (oldStatus === nextStatus) return;
+
+          const subData = subSnap.data() as { attendedClasses: number; totalClasses: number };
+          const dAttended = getAttendedDelta(nextStatus) - getAttendedDelta(oldStatus);
+          const dTotal = getTotalDelta(nextStatus) - getTotalDelta(oldStatus);
+
+          const nextTotal = Math.min(500, Math.max(0, subData.totalClasses + dTotal));
+          const nextAttended = Math.min(
+            nextTotal,
+            Math.max(0, subData.attendedClasses + dAttended)
+          );
+
+          tx.update(subjectRef, {
+            attendedClasses: nextAttended,
+            totalClasses: nextTotal,
+            updatedAt: serverTimestamp(),
+          });
+
+          if (!logSnap.exists()) {
+            tx.set(logRef, {
+              ownerId: uid,
+              subjectId: subject.id,
+              subjectName: subject.name.slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+              subjectCode: subject.code.slice(0, FIELD_LIMITS.SUBJECT_CODE_MAX),
+              date,
+              slotKey: cleanSlotKey,
+              status: nextStatus,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            tx.update(logRef, {
+              status: nextStatus,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `students/${uid}/attendanceLogs/${logId}`);
+      }
+    },
+    [uid, holidays]
+  );
+
+  const deleteAttendanceLog = useCallback(
+    async (log: AttendanceLog) => {
+      if (!uid) return;
+      const logRef = doc(db, 'students', uid, 'attendanceLogs', log.id);
+      const subjectRef = doc(db, 'students', uid, 'subjects', log.subjectId);
+
+      const dAttended = log.status === 'PRESENT' ? -1 : 0;
+      const dTotal = log.status === 'PRESENT' || log.status === 'ABSENT' ? -1 : 0;
+
+      try {
+        await runTransaction(db, async (tx) => {
+          const [logSnap, subSnap] = await Promise.all([tx.get(logRef), tx.get(subjectRef)]);
+          if (!logSnap.exists()) return;
+
+          if (subSnap.exists() && (dAttended !== 0 || dTotal !== 0)) {
+            const subData = subSnap.data() as { attendedClasses: number; totalClasses: number };
+            const nextTotal = Math.min(500, Math.max(0, subData.totalClasses + dTotal));
+            const nextAttended = Math.min(
+              nextTotal,
+              Math.max(0, subData.attendedClasses + dAttended)
+            );
+            tx.update(subjectRef, {
+              attendedClasses: nextAttended,
+              totalClasses: nextTotal,
+              updatedAt: serverTimestamp(),
+            });
+          }
+
+          tx.delete(logRef);
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `students/${uid}/attendanceLogs/${log.id}`);
+      }
+    },
+    [uid]
+  );
+
+  const markDayHoliday = useCallback(
+    async (date: string, reason = 'College Holiday / Chutti') => {
+      if (!uid) return;
+      if (!FIELD_LIMITS.DATE_REGEX.test(date)) {
+        throw new Error('Date must be in YYYY-MM-DD format.');
+      }
+      const cleanReason = reason.trim().slice(0, 120) || 'College Holiday';
+      const holidayRef = doc(db, 'students', uid, 'holidays', date);
+      const logsOnDate = attendanceLogs.filter((l) => l.date === date);
+      const uniqueSubjectIds = Array.from(new Set(logsOnDate.map((l) => l.subjectId)));
+
+      try {
+        if (logsOnDate.length === 0) {
+          if (!holidays.some((h) => h.date === date)) {
+            await setDoc(holidayRef, {
+              ownerId: uid,
+              date,
+              reason: cleanReason,
+              createdAt: serverTimestamp(),
+            });
+          }
+          return;
+        }
+
+        await runTransaction(db, async (tx) => {
+          const logRefs = logsOnDate.map((l) => doc(db, 'students', uid, 'attendanceLogs', l.id));
+          const subjectRefs = uniqueSubjectIds.map((id) => doc(db, 'students', uid, 'subjects', id));
+
+          const [holidaySnap, logSnaps, subSnaps] = await Promise.all([
+            tx.get(holidayRef),
+            Promise.all(logRefs.map((ref) => tx.get(ref))),
+            Promise.all(subjectRefs.map((ref) => tx.get(ref))),
+          ]);
+
+          const deltaBySubject = new Map<string, { attended: number; total: number }>();
+          for (const logSnap of logSnaps) {
+            if (!logSnap.exists()) continue;
+            const data = logSnap.data() as { subjectId: string; status: AttendanceLogStatus };
+            const prev = deltaBySubject.get(data.subjectId) ?? { attended: 0, total: 0 };
+            if (data.status === 'PRESENT') {
+              prev.attended -= 1;
+              prev.total -= 1;
+            } else if (data.status === 'ABSENT') {
+              prev.total -= 1;
+            }
+            deltaBySubject.set(data.subjectId, prev);
+          }
+
+          subSnaps.forEach((subSnap, idx) => {
+            if (!subSnap.exists()) return;
+            const subId = uniqueSubjectIds[idx];
+            const delta = deltaBySubject.get(subId);
+            if (!delta || (delta.attended === 0 && delta.total === 0)) return;
+            const subData = subSnap.data() as { attendedClasses: number; totalClasses: number };
+            const nextTotal = Math.min(500, Math.max(0, subData.totalClasses + delta.total));
+            const nextAttended = Math.min(
+              nextTotal,
+              Math.max(0, subData.attendedClasses + delta.attended)
+            );
+            tx.update(subjectRefs[idx], {
+              attendedClasses: nextAttended,
+              totalClasses: nextTotal,
+              updatedAt: serverTimestamp(),
+            });
+          });
+
+          logSnaps.forEach((logSnap, idx) => {
+            if (logSnap.exists()) {
+              tx.delete(logRefs[idx]);
+            }
+          });
+
+          if (!holidaySnap.exists()) {
+            tx.set(holidayRef, {
+              ownerId: uid,
+              date,
+              reason: cleanReason,
+              createdAt: serverTimestamp(),
+            });
+          }
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `students/${uid}/holidays/${date}`);
+      }
+    },
+    [uid, attendanceLogs, holidays]
+  );
+
+  const removeDayHoliday = useCallback(
+    async (date: string) => {
+      if (!uid) return;
+      if (!FIELD_LIMITS.DATE_REGEX.test(date)) {
+        throw new Error('Date must be in YYYY-MM-DD format.');
+      }
+      const path = `students/${uid}/holidays/${date}`;
+      try {
+        await deleteDoc(doc(db, 'students', uid, 'holidays', date));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [uid]
+  );
+
   return {
     loading,
     seeding,
@@ -765,6 +1019,8 @@ export function useCampusData() {
     roadmap,
     notifications,
     aiChats,
+    attendanceLogs,
+    holidays,
     loadStarterWorkspace,
     updateProfile,
     addSubject,
@@ -789,5 +1045,9 @@ export function useCampusData() {
     deleteNotification,
     saveAiChatMessage,
     deleteAiChatMessage,
+    logDailyAttendance,
+    deleteAttendanceLog,
+    markDayHoliday,
+    removeDayHoliday,
   };
 }

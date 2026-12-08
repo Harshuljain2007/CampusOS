@@ -170,7 +170,7 @@
         },
         "dayOfWeek": {
           "type": "string",
-          "enum": ["MON", "TUE", "WED", "THU", "FRI", "SAT"]
+          "enum": ["MON", "TUE", "WED", "THU", "FRI"]
         },
         "startTime": {
           "type": "string",
@@ -544,6 +544,97 @@
         "content",
         "createdAt"
       ]
+    },
+    "AttendanceLog": {
+      "title": "AttendanceLog",
+      "description": "Day-by-day class attendance record linked to a subject and date.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "subjectCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 30,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "slotKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PRESENT", "ABSENT", "CANCELLED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "subjectId",
+        "subjectName",
+        "subjectCode",
+        "date",
+        "slotKey",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Holiday": {
+      "title": "Holiday",
+      "description": "Declared college holiday / off day excluded from attendance.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 30,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "reason",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -582,6 +673,14 @@
     "/students/{studentId}/aiChats/{messageId}": {
       "schema": { "$ref": "#/entities/AiChatMessage" },
       "description": "Persisted Gemini AI Tutor chat history."
+    },
+    "/students/{studentId}/attendanceLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AttendanceLog" },
+      "description": "Day-by-day lecture attendance log entries."
+    },
+    "/students/{studentId}/holidays/{holidayId}": {
+      "schema": { "$ref": "#/entities/Holiday" },
+      "description": "Declared college holidays excluded from attendance."
     }
   }
 }

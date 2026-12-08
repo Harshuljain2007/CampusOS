@@ -4,20 +4,25 @@ import {
   ArrowRight,
   BookOpen,
   Calendar,
+  CalendarOff,
   Check,
   CheckCircle2,
   Clock,
   Layers,
   Plus,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import { daysUntilDate, getAttendancePercent, getBunkSummary } from '../lib/bunkCalculator';
 import {
   Assignment,
+  AttendanceLog,
+  AttendanceLogStatus,
   CollegeSubTab,
   DayOfWeek,
   Exam,
+  Holiday,
   NavSection,
   StudentNotification,
   StudentProfile,
@@ -32,22 +37,32 @@ interface HomeDashboardProps {
   assignments: Assignment[];
   exams: Exam[];
   notifications: StudentNotification[];
+  attendanceLogs: AttendanceLog[];
+  holidays: Holiday[];
   seeding: boolean;
   onLoadStarter: () => Promise<void>;
-  onMarkAttendance: (subject: Subject, attendedDelta: number, totalDelta: number) => Promise<void>;
+  onLogDailyAttendance: (
+    subject: Subject,
+    date: string,
+    slotKey: string,
+    status: AttendanceLogStatus
+  ) => Promise<void>;
+  onDeleteAttendanceLog: (log: AttendanceLog) => Promise<void>;
+  onMarkHoliday: (date: string, reason?: string) => Promise<void>;
+  onRemoveHoliday: (date: string) => Promise<void>;
   onToggleAssignmentDone: (assignmentId: string, done: boolean) => Promise<void>;
   onNavigate: (section: NavSection, subTab?: CollegeSubTab) => void;
   onAskTutor: (prompt: string, subjectContext: string) => void;
 }
 
-const JS_DAY_TO_CODE: Record<number, DayOfWeek> = {
+const JS_DAY_TO_CODE: Record<number, DayOfWeek | null> = {
+  0: null,
   1: 'MON',
   2: 'TUE',
   3: 'WED',
   4: 'THU',
   5: 'FRI',
-  6: 'SAT',
-  0: 'MON',
+  6: null,
 };
 
 const DAY_LABELS: Record<DayOfWeek, string> = {
@@ -56,8 +71,15 @@ const DAY_LABELS: Record<DayOfWeek, string> = {
   WED: 'Wednesday',
   THU: 'Thursday',
   FRI: 'Friday',
-  SAT: 'Saturday',
 };
+
+function getLocalIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 export function HomeDashboard({
   profile,
@@ -66,19 +88,32 @@ export function HomeDashboard({
   assignments,
   exams,
   notifications,
+  attendanceLogs,
+  holidays,
   seeding,
   onLoadStarter,
-  onMarkAttendance,
+  onLogDailyAttendance,
+  onDeleteAttendanceLog,
+  onMarkHoliday,
+  onRemoveHoliday,
   onToggleAssignmentDone,
   onNavigate,
   onAskTutor,
 }: HomeDashboardProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [holidayBusy, setHolidayBusy] = useState(false);
+  const [extraSubjectId, setExtraSubjectId] = useState('');
+  const [showExtraLecture, setShowExtraLecture] = useState(false);
+  const todayIso = useMemo(() => getLocalIsoDate(), []);
 
-  const todayCode: DayOfWeek = useMemo(() => {
-    const dayIdx = new Date().getDay();
-    return JS_DAY_TO_CODE[dayIdx] ?? 'MON';
-  }, []);
+  const todayDayIdx = useMemo(() => new Date().getDay(), []);
+  const todayCode: DayOfWeek | null = JS_DAY_TO_CODE[todayDayIdx] ?? null;
+  const isTodayWeekend = todayCode === null;
+
+  const todayHoliday = useMemo(
+    () => holidays.find((h) => h.date === todayIso) ?? null,
+    [holidays, todayIso]
+  );
 
   const overallStats = useMemo(() => {
     const attended = subjects.reduce((sum, s) => sum + s.attendedClasses, 0);
@@ -93,8 +128,16 @@ export function HomeDashboard({
   }, [subjects, profile]);
 
   const todaysClasses = useMemo(
-    () => timetable.filter((slot) => slot.dayOfWeek === todayCode),
+    () => (todayCode ? timetable.filter((slot) => slot.dayOfWeek === todayCode) : []),
     [timetable, todayCode]
+  );
+
+  const extraLogsToday = useMemo(
+    () =>
+      attendanceLogs.filter(
+        (l) => l.date === todayIso && !todaysClasses.some((s) => s.id === l.slotKey)
+      ),
+    [attendanceLogs, todayIso, todaysClasses]
   );
 
   const pendingAssignments = useMemo(
@@ -113,18 +156,59 @@ export function HomeDashboard({
   const nextExam = upcomingExams[0] ?? null;
   const unreadNotifs = notifications.filter((n) => !n.isRead).length;
 
-  const handleQuickAttendance = async (subjectId: string, attendedDelta: number, totalDelta: number) => {
+  const handleDailyMark = async (
+    subjectId: string,
+    slotKey: string,
+    status: AttendanceLogStatus
+  ) => {
     const sub = subjects.find((s) => s.id === subjectId);
     if (!sub) return;
-    setBusyId(subjectId);
+    setBusyId(`${subjectId}_${slotKey}`);
     try {
-      await onMarkAttendance(sub, attendedDelta, totalDelta);
+      await onLogDailyAttendance(sub, todayIso, slotKey, status);
     } finally {
       setBusyId(null);
     }
   };
 
+  const handleAddExtraLecture = async (status: AttendanceLogStatus) => {
+    const targetSub = subjects.find((s) => s.id === (extraSubjectId || subjects[0]?.id));
+    if (!targetSub) return;
+    const slotKey = `lec_${Date.now().toString(36)}`;
+    setBusyId(`extra_${targetSub.id}`);
+    try {
+      await onLogDailyAttendance(targetSub, todayIso, slotKey, status);
+      setShowExtraLecture(false);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleMarkTodayHoliday = async () => {
+    setHolidayBusy(true);
+    try {
+      await onMarkHoliday(todayIso, 'College Holiday / Chutti');
+    } finally {
+      setHolidayBusy(false);
+    }
+  };
+
+  const handleRemoveTodayHoliday = async () => {
+    setHolidayBusy(true);
+    try {
+      await onRemoveHoliday(todayIso);
+    } finally {
+      setHolidayBusy(false);
+    }
+  };
+
   const firstName = profile?.displayName?.split(' ')[0] || 'Student';
+  const todayDisplayName =
+    todayCode !== null
+      ? DAY_LABELS[todayCode]
+      : todayDayIdx === 6
+      ? 'Saturday'
+      : 'Sunday';
 
   return (
     <div className="space-y-8">
@@ -298,94 +382,294 @@ export function HomeDashboard({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Today's Schedule + Attendance Watch */}
         <div className="lg:col-span-7 space-y-6">
-          {/* Today's Classes */}
+          {/* Today's Classes (Per-Lecture Day-by-Day Attendance) */}
           <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">
-                  {DAY_LABELS[todayCode]}&apos;s Classes
+                  {todayDisplayName}&apos;s Classes ({todayIso})
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Log attendance directly from your schedule
+                  {isTodayWeekend
+                    ? 'Saturday & Sunday are off days — excluded from attendance'
+                    : todayHoliday
+                    ? `${todayHoliday.reason} — day excluded from attendance`
+                    : 'Every individual lecture counts separately toward attendance'}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('college', 'timetable')}
-                className="text-xs font-semibold text-blue-600 hover:text-blue-700 whitespace-nowrap cursor-pointer"
-              >
-                Full Timetable
-              </button>
-            </div>
-
-            {todaysClasses.length === 0 ? (
-              <div className="py-8 text-center space-y-2 border-t border-slate-100">
-                <Calendar className="w-7 h-7 text-slate-300 mx-auto" />
-                <p className="text-sm font-medium text-slate-700">
-                  No classes scheduled for {DAY_LABELS[todayCode]}
-                </p>
+              <div className="flex items-center gap-2.5 shrink-0">
+                {!isTodayWeekend &&
+                  (todayHoliday ? (
+                    <button
+                      type="button"
+                      disabled={holidayBusy}
+                      onClick={handleRemoveTodayHoliday}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                    >
+                      <span>{holidayBusy ? 'Updating...' : 'Undo Holiday'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={holidayBusy}
+                      onClick={handleMarkTodayHoliday}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg border border-amber-300 bg-amber-50 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                    >
+                      <CalendarOff className="w-3.5 h-3.5" />
+                      <span>{holidayBusy ? 'Saving...' : 'Mark Holiday (Chutti)'}</span>
+                    </button>
+                  ))}
                 <button
                   type="button"
-                  onClick={() => onNavigate('college', 'timetable')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                  onClick={() => onNavigate('college', 'subjects')}
+                  className="text-xs font-semibold text-blue-600 hover:text-blue-700 whitespace-nowrap cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Timetable Slot</span>
+                  Daily Register
                 </button>
               </div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {todaysClasses.map((slot) => {
-                  const sub = subjects.find((s) => s.id === slot.subjectId);
-                  const isBusy = busyId === slot.subjectId;
-                  return (
-                    <div
-                      key={slot.id}
-                      className="py-3.5 first:pt-1 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-2 text-xs text-slate-500 font-mono tabular-nums">
-                          <span>
-                            {slot.startTime} – {slot.endTime}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>{slot.room || 'TBA'}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-sans font-medium text-slate-700">
-                            {slot.slotType}
-                          </span>
-                        </div>
-                        <p className="text-sm font-semibold text-slate-900 truncate">
-                          {slot.subjectCode} · {slot.subjectName}
-                        </p>
-                      </div>
+            </div>
 
-                      {sub && (
-                        <div className="flex items-center gap-2 shrink-0">
+            {isTodayWeekend ? (
+              <div className="py-8 text-center space-y-2 border-t border-slate-100">
+                <CalendarOff className="w-7 h-7 text-slate-300 mx-auto" />
+                <p className="text-sm font-medium text-slate-800">
+                  Weekend Off ({todayDisplayName})
+                </p>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Saturday and Sunday are automatically excluded from college classes and attendance counts. Use the Daily Register to log or review Mon–Fri lectures.
+                </p>
+              </div>
+            ) : todayHoliday ? (
+              <div className="py-8 text-center space-y-2.5 border-t border-slate-100">
+                <CalendarOff className="w-7 h-7 text-amber-500 mx-auto" />
+                <p className="text-sm font-semibold text-slate-900">
+                  Holiday Marked: {todayHoliday.reason}
+                </p>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Today is excluded from attendance and does not count toward any subject&apos;s attended or total lectures.
+                </p>
+              </div>
+            ) : (
+              <>
+                {todaysClasses.length === 0 && extraLogsToday.length === 0 ? (
+                  <div className="py-6 text-center space-y-2 border-t border-slate-100">
+                    <Calendar className="w-7 h-7 text-slate-300 mx-auto" />
+                    <p className="text-sm font-medium text-slate-700">
+                      No timetable slots for {todayDisplayName}
+                    </p>
+                    <div className="flex items-center justify-center gap-4">
+                      {subjects.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowExtraLecture(true)}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Log Individual Lecture</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('college', 'timetable')}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                      >
+                        <span>Set Mon–Fri Timetable</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {todaysClasses.map((slot) => {
+                      const sub = subjects.find((s) => s.id === slot.subjectId);
+                      const isBusy = busyId === `${slot.subjectId}_${slot.id}`;
+                      const existingLog = attendanceLogs.find(
+                        (l) =>
+                          l.date === todayIso &&
+                          l.subjectId === slot.subjectId &&
+                          l.slotKey === slot.id
+                      );
+                      return (
+                        <div
+                          key={slot.id}
+                          className="py-3.5 first:pt-1 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex items-center gap-2 text-xs text-slate-500 font-mono tabular-nums">
+                              <span>
+                                {slot.startTime} – {slot.endTime}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{slot.room || 'TBA'}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-sans font-medium text-slate-700">
+                                {slot.slotType}
+                              </span>
+                            </div>
+                            <p className="text-sm font-semibold text-slate-900 truncate">
+                              {slot.subjectCode} · {slot.subjectName}
+                            </p>
+                          </div>
+
+                          {sub && (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleDailyMark(sub.id, slot.id, 'PRESENT')}
+                                className={`inline-flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
+                                  existingLog?.status === 'PRESENT'
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                }`}
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Present</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleDailyMark(sub.id, slot.id, 'ABSENT')}
+                                className={`inline-flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
+                                  existingLog?.status === 'ABSENT'
+                                    ? 'bg-red-600 text-white'
+                                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                                }`}
+                              >
+                                <X className="w-3.5 h-3.5" />
+                                <span>Absent</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleDailyMark(sub.id, slot.id, 'CANCELLED')}
+                                className={`px-2.5 py-2 min-h-[40px] rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
+                                  existingLog?.status === 'CANCELLED'
+                                    ? 'bg-slate-800 text-white'
+                                    : 'bg-slate-50 text-slate-500 hover:bg-slate-100'
+                                }`}
+                              >
+                                No Class
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {extraLogsToday.map((log, idx) => {
+                      const sub = subjects.find((s) => s.id === log.subjectId);
+                      const isBusy = busyId === `${log.subjectId}_${log.slotKey}`;
+                      return (
+                        <div
+                          key={log.id}
+                          className="py-3.5 first:pt-1 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="text-xs text-blue-600 font-medium">
+                              Logged Lecture #{idx + 1}
+                            </div>
+                            <p className="text-sm font-semibold text-slate-900 truncate">
+                              {log.subjectCode} · {log.subjectName}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {sub && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleDailyMark(sub.id, log.slotKey, 'PRESENT')}
+                                  className={`px-3 py-2 min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                    log.status === 'PRESENT'
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                  }`}
+                                >
+                                  Present
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleDailyMark(sub.id, log.slotKey, 'ABSENT')}
+                                  className={`px-3 py-2 min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                    log.status === 'ABSENT'
+                                      ? 'bg-red-600 text-white'
+                                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                                  }`}
+                                >
+                                  Absent
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              aria-label="Remove logged lecture"
+                              onClick={() => onDeleteAttendanceLog(log)}
+                              className="p-2 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {subjects.length > 0 && (
+                  <div className="pt-2 border-t border-slate-100">
+                    {!showExtraLecture ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowExtraLecture(true)}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Log Extra / Individual Lecture</span>
+                      </button>
+                    ) : (
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                        <select
+                          value={extraSubjectId || subjects[0]?.id || ''}
+                          onChange={(e) => setExtraSubjectId(e.target.value)}
+                          className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-800"
+                        >
+                          {subjects.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.code} — {s.name}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            disabled={isBusy}
-                            onClick={() => handleQuickAttendance(sub.id, 1, 1)}
-                            className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                            disabled={busyId !== null}
+                            onClick={() => handleAddExtraLecture('PRESENT')}
+                            className="px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
                           >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Present</span>
+                            + Present
                           </button>
                           <button
                             type="button"
-                            disabled={isBusy}
-                            onClick={() => handleQuickAttendance(sub.id, 0, 1)}
-                            className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+                            disabled={busyId !== null}
+                            onClick={() => handleAddExtraLecture('ABSENT')}
+                            className="px-3 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 cursor-pointer"
                           >
-                            <X className="w-3.5 h-3.5" />
-                            <span>Missed</span>
+                            + Absent
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowExtraLecture(false)}
+                            className="px-2.5 py-2 rounded-lg text-xs font-semibold text-slate-500 hover:bg-slate-200 cursor-pointer"
+                          >
+                            Cancel
                           </button>
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </section>
 

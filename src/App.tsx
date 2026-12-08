@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
   BookOpenCheck,
@@ -9,11 +9,13 @@ import {
 } from 'lucide-react';
 import { AiTutorView } from './components/AiTutorView';
 import { AuthGate } from './components/AuthGate';
+import { CampusLogo } from './components/CampusLogo';
 import { CollegeHub } from './components/CollegeHub';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomeDashboard } from './components/HomeDashboard';
 import { ProfileView } from './components/ProfileView';
 import { ProgressView } from './components/ProgressView';
+import { SplashScreen } from './components/SplashScreen';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { useCampusData } from './hooks/useCampusData';
 import { CollegeSubTab, NavSection } from './types/campus';
@@ -40,16 +42,22 @@ function CampusOSWorkspace() {
     subjectContext: string;
   } | null>(null);
 
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <div className="text-sm font-medium text-slate-500">Loading CampusOS...</div>
-      </div>
-    );
-  }
+  const [minSplashDone, setMinSplashDone] = useState(false);
 
-  if (!user) {
-    return <AuthGate />;
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMinSplashDone(true), 850);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const showSplash = !authReady || !minSplashDone;
+
+  if (!authReady || !user) {
+    return (
+      <>
+        <SplashScreen visible={showSplash} />
+        {authReady && !user && <AuthGate />}
+      </>
+    );
   }
 
   const unreadCount = campus.notifications.filter((n) => !n.isRead).length;
@@ -69,13 +77,13 @@ function CampusOSWorkspace() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
+    <>
+      <SplashScreen visible={showSplash} />
+      <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
       {/* Desktop Sidebar (248px) */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30">
         <div className="px-6 h-16 flex items-center border-b border-slate-200">
-          <span className="text-xl font-bold tracking-tight text-slate-900 font-display whitespace-nowrap">
-            CampusOS
-          </span>
+          <CampusLogo size="md" />
         </div>
 
         <nav className="flex-1 p-4 space-y-1.5" aria-label="Main navigation">
@@ -129,9 +137,7 @@ function CampusOSWorkspace() {
         {/* Top Bar (Compact 52px mobile, 64px desktop) */}
         <header className="sticky top-0 z-20 h-14 lg:h-16 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="lg:hidden text-lg font-bold tracking-tight text-slate-900 font-display whitespace-nowrap shrink-0">
-              CampusOS
-            </span>
+            <CampusLogo size="sm" className="lg:hidden" />
             <span className="hidden lg:inline text-sm font-semibold text-slate-700 whitespace-nowrap">
               {NAV_ITEMS.find((n) => n.id === activeSection)?.label}
             </span>
@@ -174,9 +180,14 @@ function CampusOSWorkspace() {
                   assignments={campus.assignments}
                   exams={campus.exams}
                   notifications={campus.notifications}
+                  attendanceLogs={campus.attendanceLogs}
+                  holidays={campus.holidays}
                   seeding={campus.seeding}
                   onLoadStarter={campus.loadStarterWorkspace}
-                  onMarkAttendance={campus.markSubjectAttendance}
+                  onLogDailyAttendance={campus.logDailyAttendance}
+                  onDeleteAttendanceLog={campus.deleteAttendanceLog}
+                  onMarkHoliday={campus.markDayHoliday}
+                  onRemoveHoliday={campus.removeDayHoliday}
                   onToggleAssignmentDone={(id, done) =>
                     campus.updateAssignmentStatus(id, done ? 'COMPLETED' : 'PENDING')
                   }
@@ -194,8 +205,14 @@ function CampusOSWorkspace() {
                   assignments={campus.assignments}
                   exams={campus.exams}
                   notes={campus.notes}
+                  attendanceLogs={campus.attendanceLogs}
+                  holidays={campus.holidays}
                   onAddSubject={campus.addSubject}
                   onMarkAttendance={campus.markSubjectAttendance}
+                  onLogDailyAttendance={campus.logDailyAttendance}
+                  onDeleteAttendanceLog={campus.deleteAttendanceLog}
+                  onMarkHoliday={campus.markDayHoliday}
+                  onRemoveHoliday={campus.removeDayHoliday}
                   onDeleteSubject={campus.deleteSubject}
                   onAddTimetableSlot={campus.addTimetableSlot}
                   onDeleteTimetableSlot={campus.deleteTimetableSlot}
@@ -278,6 +295,7 @@ function CampusOSWorkspace() {
         })}
       </nav>
     </div>
+    </>
   );
 }
 
