@@ -17,8 +17,11 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import {
   daysUntilDate,
+  formatTime12h,
   getBunkSummary,
   isValidHttpUrl,
+  parse24hToParts,
+  partsTo24h,
   simulateAttendance,
 } from '../lib/bunkCalculator';
 import {
@@ -140,6 +143,58 @@ function getTodayIso(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+const HOURS_12 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+const MINUTES_ALL = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+
+function Time12hPicker({
+  value24,
+  onChange24,
+}: {
+  value24: string;
+  onChange24: (next24: string) => void;
+}) {
+  const { hour12, minute, period } = parse24hToParts(value24);
+  return (
+    <div className="grid grid-cols-3 gap-1.5">
+      <select
+        aria-label="Hour"
+        value={hour12}
+        onChange={(e) => onChange24(partsTo24h(Number(e.target.value), minute, period))}
+        className="px-2 py-2 rounded-lg border border-slate-300 bg-white text-sm tabular-nums"
+      >
+        {HOURS_12.map((h) => (
+          <option key={h} value={h}>
+            {h}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Minute"
+        value={minute}
+        onChange={(e) => onChange24(partsTo24h(hour12, e.target.value, period))}
+        className="px-2 py-2 rounded-lg border border-slate-300 bg-white text-sm tabular-nums"
+      >
+        {MINUTES_ALL.map((m) => (
+          <option key={m} value={m}>
+            {m}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="AM or PM"
+        value={period}
+        onChange={(e) =>
+          onChange24(partsTo24h(hour12, minute, e.target.value as 'AM' | 'PM'))
+        }
+        className="px-2 py-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold"
+      >
+        <option value="AM">AM</option>
+        <option value="PM">PM</option>
+      </select>
+    </div>
+  );
 }
 
 export function CollegeHub({
@@ -442,7 +497,7 @@ export function CollegeHub({
         title: exTitle,
         examType: exType,
         examDate: exDate,
-        examTime: exTime,
+        examTime: formatTime12h(exTime),
         venue: exVenue,
         syllabus: exSyllabus,
       });
@@ -977,7 +1032,7 @@ export function CollegeHub({
                               >
                                 <div className="min-w-0">
                                   <div className="text-xs text-slate-500 font-mono tabular-nums">
-                                    {slot.startTime}–{slot.endTime} · {slot.slotType}
+                                    {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)} · {slot.slotType}
                                   </div>
                                   <p className="text-sm font-semibold text-slate-900 truncate">
                                     {sub.code} · {sub.name}
@@ -1372,25 +1427,15 @@ export function CollegeHub({
                 </label>
               </div>
 
-              <div className="grid grid-cols-3 gap-4">
-                <label className="space-y-1 text-xs font-medium text-slate-700">
-                  <span>Start (24h)</span>
-                  <input
-                    type="time"
-                    value={slotStart}
-                    onChange={(e) => setSlotStart(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums"
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-medium text-slate-700">
-                  <span>End (24h)</span>
-                  <input
-                    type="time"
-                    value={slotEnd}
-                    onChange={(e) => setSlotEnd(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums"
-                  />
-                </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1 text-xs font-medium text-slate-700">
+                  <span>Start Time (12h)</span>
+                  <Time12hPicker value24={slotStart} onChange24={setSlotStart} />
+                </div>
+                <div className="space-y-1 text-xs font-medium text-slate-700">
+                  <span>End Time (12h)</span>
+                  <Time12hPicker value24={slotEnd} onChange24={setSlotEnd} />
+                </div>
                 <label className="space-y-1 text-xs font-medium text-slate-700">
                   <span>Room / Lab</span>
                   <input
@@ -1436,7 +1481,7 @@ export function CollegeHub({
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2 text-xs text-slate-500 font-mono tabular-nums">
                       <span>
-                        {slot.startTime} – {slot.endTime}
+                        {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>{slot.room || 'TBA'}</span>
@@ -1813,7 +1858,7 @@ export function CollegeHub({
                         </div>
                         <h3 className="text-base font-semibold text-slate-900">{ex.title}</h3>
                         <p className="text-xs text-slate-500 tabular-nums">
-                          {ex.examDate} · {ex.examTime || 'TBA'} · {ex.venue || 'TBA'}
+                          {ex.examDate} · {ex.examTime ? formatTime12h(ex.examTime) : 'TBA'} · {ex.venue || 'TBA'}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">

@@ -102,3 +102,53 @@ export function isValidHttpUrl(url: string): boolean {
     return false;
   }
 }
+
+export function formatTime12h(timeStr: string): string {
+  const trimmed = timeStr.trim();
+  if (!trimmed) return '';
+
+  const match12 = /^([0-9]{1,2}):([0-9]{2})\s*(AM|PM)$/i.exec(trimmed);
+  if (match12) {
+    const hr = Number(match12[1]);
+    const min = match12[2];
+    const period = match12[3].toUpperCase();
+    return `${hr}:${min} ${period}`;
+  }
+
+  const match24 = /^([0-2]?[0-9]):([0-5][0-9])$/.exec(trimmed);
+  if (!match24) return trimmed;
+
+  const h24 = Number(match24[1]);
+  const min = match24[2];
+  if (h24 > 23) return trimmed;
+
+  const period = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${min} ${period}`;
+}
+
+export function parse24hToParts(time24: string): {
+  hour12: number;
+  minute: string;
+  period: 'AM' | 'PM';
+} {
+  const match = /^([0-2]?[0-9]):([0-5][0-9])$/.exec(time24.trim());
+  if (!match) {
+    return { hour12: 9, minute: '00', period: 'AM' };
+  }
+  const h24 = Math.min(23, Math.max(0, Number(match[1])));
+  const minute = match[2];
+  const period: 'AM' | 'PM' = h24 >= 12 ? 'PM' : 'AM';
+  const hour12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return { hour12, minute, period };
+}
+
+export function partsTo24h(hour12: number, minute: string, period: 'AM' | 'PM'): string {
+  const cleanHour = Math.min(12, Math.max(1, Math.round(hour12)));
+  const cleanMin = String(Math.min(59, Math.max(0, Number(minute) || 0))).padStart(2, '0');
+  let h24 = cleanHour % 12;
+  if (period === 'PM') {
+    h24 += 12;
+  }
+  return `${String(h24).padStart(2, '0')}:${cleanMin}`;
+}

@@ -14,7 +14,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { daysUntilDate, getAttendancePercent, getBunkSummary } from '../lib/bunkCalculator';
+import {
+  daysUntilDate,
+  formatTime12h,
+  getAttendancePercent,
+  getBunkSummary,
+} from '../lib/bunkCalculator';
 import {
   Assignment,
   AttendanceLog,
@@ -535,7 +540,7 @@ export function HomeDashboard({
                           <div className="space-y-1 min-w-0">
                             <div className="flex items-center gap-2 text-xs text-slate-500 font-mono tabular-nums">
                               <span>
-                                {slot.startTime} – {slot.endTime}
+                                {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span>{slot.room || 'TBA'}</span>
@@ -886,7 +891,7 @@ export function HomeDashboard({
                             {ex.subjectName} · {ex.title}
                           </p>
                           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                            {ex.examDate} · {ex.examTime || 'TBA'} · {ex.venue || 'TBA'}
+                            {ex.examDate} · {ex.examTime ? formatTime12h(ex.examTime) : 'TBA'} · {ex.venue || 'TBA'}
                           </p>
                         </div>
                         <span className="text-xs font-semibold text-blue-600 tabular-nums shrink-0">
