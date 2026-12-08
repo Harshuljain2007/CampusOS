@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   Layers,
+  Pencil,
   Plus,
   Sparkles,
   Trash2,
@@ -19,6 +20,8 @@ import {
   formatTime12h,
   getAttendancePercent,
   getBunkSummary,
+  parse24hToParts,
+  partsTo24h,
 } from '../lib/bunkCalculator';
 import {
   Assignment,
@@ -32,6 +35,7 @@ import {
   NavSection,
   SHARED_PRESET_CONFIG,
   SharedPresetInfo,
+  SlotType,
   StudentNotification,
   StudentProfile,
   Subject,
@@ -61,7 +65,21 @@ interface HomeDashboardProps {
   ) => Promise<void>;
   onDeleteAttendanceLog: (log: AttendanceLog) => Promise<void>;
   onMarkHoliday: (date: string, reason?: string) => Promise<void>;
+  onUpdateHolidayReason: (date: string, reason: string) => Promise<void>;
   onRemoveHoliday: (date: string) => Promise<void>;
+  onUpdateTimetableSlot: (
+    slotId: string,
+    patch: {
+      subjectId: string;
+      subjectName: string;
+      subjectCode: string;
+      dayOfWeek: DayOfWeek;
+      startTime: string;
+      endTime: string;
+      room: string;
+      slotType: SlotType;
+    }
+  ) => Promise<void>;
   onToggleAssignmentDone: (assignmentId: string, done: boolean) => Promise<void>;
   onNavigate: (section: NavSection, subTab?: CollegeSubTab) => void;
   onAskTutor: (prompt: string, subjectContext: string) => void;
@@ -113,15 +131,29 @@ export function HomeDashboard({
   onLogDailyAttendance,
   onDeleteAttendanceLog,
   onMarkHoliday,
+  onUpdateHolidayReason,
   onRemoveHoliday,
+  onUpdateTimetableSlot,
   onToggleAssignmentDone,
   onNavigate,
   onAskTutor,
 }: HomeDashboardProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [holidayBusy, setHolidayBusy] = useState(false);
+  const [editingTodayHoliday, setEditingTodayHoliday] = useState(false);
+  const [todayHolidayReasonDraft, setTodayHolidayReasonDraft] = useState('');
   const [extraSubjectId, setExtraSubjectId] = useState('');
   const [showExtraLecture, setShowExtraLecture] = useState(false);
+  const [editingHomeSlotId, setEditingHomeSlotId] = useState<string | null>(null);
+  const [homeSlotDraft, setHomeSlotDraft] = useState<{
+    subjectId: string;
+    dayOfWeek: DayOfWeek;
+    startTime: string;
+    endTime: string;
+    room: string;
+    slotType: SlotType;
+  } | null>(null);
+  const [savingHomeSlot, setSavingHomeSlot] = useState(false);
   const todayIso = useMemo(() => getLocalIsoDate(), []);
 
   const todayDayIdx = useMemo(() => new Date().getDay(), []);
@@ -512,11 +544,64 @@ export function HomeDashboard({
                 </p>
               </div>
             ) : todayHoliday ? (
-              <div className="py-8 text-center space-y-2.5 border-t border-slate-100">
+              <div className="py-7 text-center space-y-2.5 border-t border-slate-100">
                 <CalendarOff className="w-7 h-7 text-amber-500 mx-auto" />
-                <p className="text-sm font-semibold text-slate-900">
-                  Holiday Marked: {todayHoliday.reason}
-                </p>
+                {editingTodayHoliday ? (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setHolidayBusy(true);
+                      try {
+                        await onUpdateHolidayReason(todayIso, todayHolidayReasonDraft);
+                        setEditingTodayHoliday(false);
+                      } finally {
+                        setHolidayBusy(false);
+                      }
+                    }}
+                    className="flex flex-col sm:flex-row items-center justify-center gap-2 max-w-md mx-auto pt-1"
+                  >
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={todayHolidayReasonDraft}
+                      onChange={(e) => setTodayHolidayReasonDraft(e.target.value)}
+                      className="w-full sm:flex-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="submit"
+                        disabled={holidayBusy}
+                        className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingTodayHoliday(false)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="inline-flex items-center gap-2">
+                    <p className="text-sm font-semibold text-slate-900">
+                      Holiday Marked: {todayHoliday.reason}
+                    </p>
+                    <button
+                      type="button"
+                      aria-label="Edit holiday reason"
+                      onClick={() => {
+                        setTodayHolidayReasonDraft(todayHoliday.reason);
+                        setEditingTodayHoliday(true);
+                      }}
+                      className="p-1 text-slate-400 hover:text-blue-600 rounded hover:bg-blue-50 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
                 <p className="text-xs text-slate-500 max-w-md mx-auto">
                   Today is excluded from attendance and does not count toward any subject&apos;s attended or total lectures.
                 </p>
@@ -798,6 +883,186 @@ export function HomeDashboard({
               </button>
             </div>
 
+            {editingHomeSlotId && homeSlotDraft && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const chosen = subjects.find((s) => s.id === homeSlotDraft.subjectId);
+                  if (!chosen) return;
+                  setSavingHomeSlot(true);
+                  try {
+                    await onUpdateTimetableSlot(editingHomeSlotId, {
+                      subjectId: chosen.id,
+                      subjectName: chosen.name,
+                      subjectCode: chosen.code,
+                      dayOfWeek: homeSlotDraft.dayOfWeek,
+                      startTime: homeSlotDraft.startTime,
+                      endTime: homeSlotDraft.endTime,
+                      room: homeSlotDraft.room,
+                      slotType: homeSlotDraft.slotType,
+                    });
+                    setEditingHomeSlotId(null);
+                    setHomeSlotDraft(null);
+                  } finally {
+                    setSavingHomeSlot(false);
+                  }
+                }}
+                className="p-4 rounded-xl bg-blue-50/40 border border-blue-200 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-blue-700">Edit Class Slot</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingHomeSlotId(null);
+                      setHomeSlotDraft(null);
+                    }}
+                    className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <select
+                    value={homeSlotDraft.subjectId}
+                    onChange={(e) =>
+                      setHomeSlotDraft({ ...homeSlotDraft, subjectId: e.target.value })
+                    }
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium"
+                  >
+                    {subjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.code} — {s.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={homeSlotDraft.dayOfWeek}
+                    onChange={(e) =>
+                      setHomeSlotDraft({
+                        ...homeSlotDraft,
+                        dayOfWeek: e.target.value as DayOfWeek,
+                      })
+                    }
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium"
+                  >
+                    {DAYS_ORDER.map((d) => (
+                      <option key={d} value={d}>
+                        {DAY_LABELS[d]}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={homeSlotDraft.slotType}
+                    onChange={(e) =>
+                      setHomeSlotDraft({
+                        ...homeSlotDraft,
+                        slotType: e.target.value as SlotType,
+                      })
+                    }
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium"
+                  >
+                    <option value="LECTURE">LECTURE</option>
+                    <option value="LAB">LAB</option>
+                    <option value="TUTORIAL">TUTORIAL</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {(['startTime', 'endTime'] as const).map((field) => {
+                    const parts = parse24hToParts(homeSlotDraft[field]);
+                    return (
+                      <div key={field} className="grid grid-cols-3 gap-1">
+                        <select
+                          aria-label={field === 'startTime' ? 'Start hour' : 'End hour'}
+                          value={parts.hour12}
+                          onChange={(e) =>
+                            setHomeSlotDraft({
+                              ...homeSlotDraft,
+                              [field]: partsTo24h(Number(e.target.value), parts.minute, parts.period),
+                            })
+                          }
+                          className="px-1.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs tabular-nums"
+                        >
+                          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((h) => (
+                            <option key={h} value={h}>
+                              {h}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label={field === 'startTime' ? 'Start minute' : 'End minute'}
+                          value={parts.minute}
+                          onChange={(e) =>
+                            setHomeSlotDraft({
+                              ...homeSlotDraft,
+                              [field]: partsTo24h(parts.hour12, e.target.value, parts.period),
+                            })
+                          }
+                          className="px-1.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs tabular-nums"
+                        >
+                          {['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'].map(
+                            (m) => (
+                              <option key={m} value={m}>
+                                {m}
+                              </option>
+                            )
+                          )}
+                          {!['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'].includes(
+                            parts.minute
+                          ) && <option value={parts.minute}>{parts.minute}</option>}
+                        </select>
+                        <select
+                          aria-label={field === 'startTime' ? 'Start AM PM' : 'End AM PM'}
+                          value={parts.period}
+                          onChange={(e) =>
+                            setHomeSlotDraft({
+                              ...homeSlotDraft,
+                              [field]: partsTo24h(
+                                parts.hour12,
+                                parts.minute,
+                                e.target.value as 'AM' | 'PM'
+                              ),
+                            })
+                          }
+                          className="px-1.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+                        >
+                          <option value="AM">AM</option>
+                          <option value="PM">PM</option>
+                        </select>
+                      </div>
+                    );
+                  })}
+                  <input
+                    type="text"
+                    maxLength={40}
+                    placeholder="Room / Lab"
+                    value={homeSlotDraft.room}
+                    onChange={(e) => setHomeSlotDraft({ ...homeSlotDraft, room: e.target.value })}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingHomeSlotId(null);
+                      setHomeSlotDraft(null);
+                    }}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingHomeSlot}
+                    className="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                  >
+                    {savingHomeSlot ? 'Saving...' : 'Save Slot'}
+                  </button>
+                </div>
+              </form>
+            )}
+
             {timetable.length === 0 ? (
               <div className="py-6 text-center space-y-2">
                 <Calendar className="w-7 h-7 text-slate-300 mx-auto" />
@@ -837,9 +1102,29 @@ export function HomeDashboard({
                                 {slot.room || 'TBA'} · {slot.slotType}
                               </p>
                             </div>
-                            <span className="font-mono tabular-nums text-slate-700 font-medium shrink-0">
-                              {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
-                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="font-mono tabular-nums text-slate-700 font-medium">
+                                {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Edit ${slot.subjectCode} class`}
+                                onClick={() => {
+                                  setEditingHomeSlotId(slot.id);
+                                  setHomeSlotDraft({
+                                    subjectId: slot.subjectId,
+                                    dayOfWeek: slot.dayOfWeek,
+                                    startTime: slot.startTime,
+                                    endTime: slot.endTime,
+                                    room: slot.room,
+                                    slotType: slot.slotType,
+                                  });
+                                }}
+                                className="p-1 text-slate-400 hover:text-blue-600 rounded hover:bg-blue-50 cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -872,9 +1157,29 @@ export function HomeDashboard({
                             {slot.room || 'TBA'} · {slot.slotType}
                           </p>
                         </div>
-                        <span className="text-xs font-mono font-semibold tabular-nums text-slate-700 shrink-0">
-                          {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-xs font-mono font-semibold tabular-nums text-slate-700">
+                            {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Edit ${slot.subjectCode} class`}
+                            onClick={() => {
+                              setEditingHomeSlotId(slot.id);
+                              setHomeSlotDraft({
+                                subjectId: slot.subjectId,
+                                dayOfWeek: slot.dayOfWeek,
+                                startTime: slot.startTime,
+                                endTime: slot.endTime,
+                                room: slot.room,
+                                slotType: slot.slotType,
+                              });
+                            }}
+                            className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-blue-50 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>

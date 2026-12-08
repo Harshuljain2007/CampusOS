@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Check, Download, LogOut, Save, Share2, ShieldCheck, Trash2 } from 'lucide-react';
+import { Bell, Check, Download, LogOut, Pencil, Save, Share2, ShieldCheck, Trash2, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { getAttendancePercent } from '../lib/bunkCalculator';
 import {
@@ -41,6 +41,15 @@ interface ProfileViewProps {
     message: string;
     category: NotificationCategory;
   }) => Promise<void>;
+  onUpdateNotification: (
+    notificationId: string,
+    patch: {
+      title: string;
+      message: string;
+      category: NotificationCategory;
+      isRead: boolean;
+    }
+  ) => Promise<void>;
   onMarkNotificationRead: (id: string, isRead: boolean) => Promise<void>;
   onDeleteNotification: (id: string) => Promise<void>;
 }
@@ -58,6 +67,7 @@ export function ProfileView({
   onApplySharedDefault,
   onUpdateProfile,
   onCreateNotification,
+  onUpdateNotification,
   onMarkNotificationRead,
   onDeleteNotification,
 }: ProfileViewProps) {
@@ -86,6 +96,14 @@ export function ProfileView({
   const [error, setError] = useState<string | null>(null);
   const [presetNotice, setPresetNotice] = useState<string | null>(null);
   const [presetError, setPresetError] = useState<string | null>(null);
+  const [editingNotifId, setEditingNotifId] = useState<string | null>(null);
+  const [editNotifDraft, setEditNotifDraft] = useState<{
+    title: string;
+    message: string;
+    category: NotificationCategory;
+    isRead: boolean;
+  } | null>(null);
+  const [savingNotif, setSavingNotif] = useState(false);
 
   useEffect(() => {
     if (!profile) return;
@@ -480,45 +498,153 @@ export function ProfileView({
               </p>
             ) : (
               <div className="divide-y divide-slate-100">
-                {notifications.map((n) => (
-                  <div key={n.id} className="py-3.5 first:pt-1 last:pb-0 space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-semibold text-blue-600">
-                          {n.category} · {n.isRead ? 'Read' : 'Unread'}
-                        </div>
-                        <p
-                          className={`text-sm font-semibold ${
-                            n.isRead ? 'text-slate-500' : 'text-slate-900'
-                          }`}
-                        >
-                          {n.title}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {!n.isRead && (
+                {notifications.map((n) => {
+                  const isEditingNotif = editingNotifId === n.id && editNotifDraft !== null;
+                  if (isEditingNotif && editNotifDraft) {
+                    return (
+                      <form
+                        key={n.id}
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          setSavingNotif(true);
+                          try {
+                            await onUpdateNotification(n.id, editNotifDraft);
+                            setEditingNotifId(null);
+                            setEditNotifDraft(null);
+                          } finally {
+                            setSavingNotif(false);
+                          }
+                        }}
+                        className="py-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-blue-700">Editing Alert</span>
                           <button
                             type="button"
-                            aria-label="Mark as read"
-                            onClick={() => onMarkNotificationRead(n.id, true)}
-                            className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg cursor-pointer"
+                            onClick={() => {
+                              setEditingNotifId(null);
+                              setEditNotifDraft(null);
+                            }}
+                            className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
                           >
-                            <Check className="w-4 h-4" />
+                            <X className="w-3.5 h-3.5" />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          aria-label="Delete notification"
-                          onClick={() => onDeleteNotification(n.id)}
-                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            required
+                            maxLength={140}
+                            value={editNotifDraft.title}
+                            onChange={(e) =>
+                              setEditNotifDraft({ ...editNotifDraft, title: e.target.value })
+                            }
+                            className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                          />
+                          <select
+                            value={editNotifDraft.category}
+                            onChange={(e) =>
+                              setEditNotifDraft({
+                                ...editNotifDraft,
+                                category: e.target.value as NotificationCategory,
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                          >
+                            <option value="ATTENDANCE">ATTENDANCE</option>
+                            <option value="EXAM">EXAM</option>
+                            <option value="ASSIGNMENT">ASSIGNMENT</option>
+                            <option value="SYSTEM">SYSTEM</option>
+                          </select>
+                        </div>
+                        <textarea
+                          rows={2}
+                          required
+                          maxLength={500}
+                          value={editNotifDraft.message}
+                          onChange={(e) =>
+                            setEditNotifDraft({ ...editNotifDraft, message: e.target.value })
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                        />
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingNotifId(null);
+                              setEditNotifDraft(null);
+                            }}
+                            className="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={savingNotif}
+                            className="px-3 py-1 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                          >
+                            {savingNotif ? 'Saving...' : 'Save'}
+                          </button>
+                        </div>
+                      </form>
+                    );
+                  }
+                  return (
+                    <div key={n.id} className="py-3.5 first:pt-1 last:pb-0 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-semibold text-blue-600">
+                            {n.category} · {n.isRead ? 'Read' : 'Unread'}
+                          </div>
+                          <p
+                            className={`text-sm font-semibold ${
+                              n.isRead ? 'text-slate-500' : 'text-slate-900'
+                            }`}
+                          >
+                            {n.title}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {!n.isRead && (
+                            <button
+                              type="button"
+                              aria-label="Mark as read"
+                              onClick={() => onMarkNotificationRead(n.id, true)}
+                              className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg cursor-pointer"
+                            >
+                              <Check className="w-4 h-4" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            aria-label="Edit notification"
+                            onClick={() => {
+                              setEditingNotifId(n.id);
+                              setEditNotifDraft({
+                                title: n.title,
+                                message: n.message,
+                                category: n.category,
+                                isRead: n.isRead,
+                              });
+                            }}
+                            className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Delete notification"
+                            onClick={() => onDeleteNotification(n.id)}
+                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
+                      <p className="text-xs text-slate-600 leading-relaxed">{n.message}</p>
                     </div>
-                    <p className="text-xs text-slate-600 leading-relaxed">{n.message}</p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>

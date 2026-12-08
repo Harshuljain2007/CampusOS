@@ -3,6 +3,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   limit,
@@ -464,27 +465,54 @@ export function useCampusData() {
       }
     ) => {
       if (!uid) return;
+      const cleanCode = patch.code.trim().toUpperCase().slice(0, FIELD_LIMITS.SUBJECT_CODE_MAX);
+      const cleanName = patch.name.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX);
+      if (!cleanCode || !cleanName) {
+        throw new Error('Subject code and name are required.');
+      }
       const total = Math.min(500, Math.max(0, Math.round(patch.totalClasses)));
       const attended = Math.min(total, Math.max(0, Math.round(patch.attendedClasses)));
       const path = `students/${uid}/subjects/${subjectId}`;
       try {
         await updateDoc(doc(db, 'students', uid, 'subjects', subjectId), {
-          code: patch.code.trim().toUpperCase().slice(0, FIELD_LIMITS.SUBJECT_CODE_MAX),
-          name: patch.name.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+          code: cleanCode,
+          name: cleanName,
           faculty: patch.faculty.trim().slice(0, FIELD_LIMITS.FACULTY_MAX),
           credits: Math.min(6, Math.max(1, Number(patch.credits) || 3)),
           attendedClasses: attended,
           totalClasses: total,
           targetPercentage: Math.min(100, Math.max(50, Number(patch.targetPercentage) || 75)),
           colorHex: FIELD_LIMITS.HEX_REGEX.test(patch.colorHex) ? patch.colorHex : '#2563EB',
-          gradePoint: Math.min(10, Math.max(0, Number(patch.gradePoint) || 8.5)),
+          gradePoint: Math.min(10, Math.max(0, Number(patch.gradePoint) ?? 8.5)),
           updatedAt: serverTimestamp(),
         });
+        const linkedSlots = timetable.filter(
+          (slot) =>
+            slot.subjectId === subjectId &&
+            (slot.subjectCode !== cleanCode || slot.subjectName !== cleanName)
+        );
+        if (linkedSlots.length > 0) {
+          await Promise.all(
+            linkedSlots.map((slot) =>
+              updateDoc(doc(db, 'students', uid, 'timetable', slot.id), {
+                subjectId,
+                subjectCode: cleanCode,
+                subjectName: cleanName,
+                dayOfWeek: slot.dayOfWeek,
+                startTime: slot.startTime,
+                endTime: slot.endTime,
+                room: slot.room,
+                slotType: slot.slotType,
+                updatedAt: serverTimestamp(),
+              }).catch(() => {})
+            )
+          );
+        }
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, path);
       }
     },
-    [uid]
+    [uid, timetable]
   );
 
   const deleteSubject = useCallback(
@@ -532,6 +560,44 @@ export function useCampusData() {
         });
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const updateTimetableSlot = useCallback(
+    async (
+      slotId: string,
+      patch: {
+        subjectId: string;
+        subjectName: string;
+        subjectCode: string;
+        dayOfWeek: DayOfWeek;
+        startTime: string;
+        endTime: string;
+        room: string;
+        slotType: SlotType;
+      }
+    ) => {
+      if (!uid) return;
+      if (!FIELD_LIMITS.TIME_REGEX.test(patch.startTime) || !FIELD_LIMITS.TIME_REGEX.test(patch.endTime)) {
+        throw new Error('Start and end times must use HH:MM 24-hour format.');
+      }
+      const path = `students/${uid}/timetable/${slotId}`;
+      try {
+        await updateDoc(doc(db, 'students', uid, 'timetable', slotId), {
+          subjectId: patch.subjectId,
+          subjectName: patch.subjectName.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+          subjectCode: patch.subjectCode.trim().slice(0, FIELD_LIMITS.SUBJECT_CODE_MAX),
+          dayOfWeek: patch.dayOfWeek,
+          startTime: patch.startTime,
+          endTime: patch.endTime,
+          room: patch.room.trim().slice(0, FIELD_LIMITS.ROOM_MAX),
+          slotType: patch.slotType,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
       }
     },
     [uid]
@@ -700,6 +766,63 @@ export function useCampusData() {
     [uid, assignments, uploadAttachmentForStudent]
   );
 
+  const updateAssignment = useCallback(
+    async (
+      assignmentId: string,
+      patch: {
+        subjectId: string;
+        subjectName: string;
+        title: string;
+        description: string;
+        dueDate: string;
+        priority: PriorityLevel;
+        status: AssignmentStatus;
+        file?: File | null;
+        removeAttachment?: boolean;
+      }
+    ) => {
+      if (!uid) return;
+      const title = patch.title.trim().slice(0, FIELD_LIMITS.TITLE_MAX);
+      if (!title || !FIELD_LIMITS.DATE_REGEX.test(patch.dueDate)) {
+        throw new Error('Assignment title and valid YYYY-MM-DD due date are required.');
+      }
+      const existing = assignments.find((a) => a.id === assignmentId);
+      const attachmentMeta = patch.file ? await uploadAttachmentForStudent(patch.file) : null;
+      const path = `students/${uid}/assignments/${assignmentId}`;
+      try {
+        const payload: Record<string, unknown> = {
+          subjectId: patch.subjectId,
+          subjectName: patch.subjectName.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+          title,
+          description: patch.description.trim().slice(0, FIELD_LIMITS.DESC_MAX),
+          dueDate: patch.dueDate,
+          priority: patch.priority,
+          status: patch.status,
+          updatedAt: serverTimestamp(),
+        };
+        if (attachmentMeta) {
+          Object.assign(payload, attachmentMeta);
+        } else if (patch.removeAttachment) {
+          payload.attachmentId = deleteField();
+          payload.attachmentName = deleteField();
+          payload.attachmentMimeType = deleteField();
+          payload.attachmentSize = deleteField();
+          payload.attachmentStorage = deleteField();
+        }
+        await updateDoc(doc(db, 'students', uid, 'assignments', assignmentId), payload);
+        if ((attachmentMeta || patch.removeAttachment) && existing?.attachmentId) {
+          await deleteLocalFile(existing.attachmentId);
+          if (existing.attachmentStorage === 'SYNCED') {
+            await deleteDoc(doc(db, 'students', uid, 'attachments', existing.attachmentId)).catch(() => {});
+          }
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid, assignments, uploadAttachmentForStudent]
+  );
+
   const updateAssignmentStatus = useCallback(
     async (assignmentId: string, status: AssignmentStatus) => {
       if (!uid) return;
@@ -770,6 +893,47 @@ export function useCampusData() {
         });
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const updateExam = useCallback(
+    async (
+      examId: string,
+      patch: {
+        subjectId: string;
+        subjectName: string;
+        title: string;
+        examType: ExamType;
+        examDate: string;
+        examTime: string;
+        venue: string;
+        syllabus: string;
+        preparedPercent: number;
+      }
+    ) => {
+      if (!uid) return;
+      const title = patch.title.trim().slice(0, FIELD_LIMITS.TITLE_MAX);
+      if (!title || !FIELD_LIMITS.DATE_REGEX.test(patch.examDate)) {
+        throw new Error('Exam title and valid YYYY-MM-DD exam date are required.');
+      }
+      const path = `students/${uid}/exams/${examId}`;
+      try {
+        await updateDoc(doc(db, 'students', uid, 'exams', examId), {
+          subjectId: patch.subjectId,
+          subjectName: patch.subjectName.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+          title,
+          examType: patch.examType,
+          examDate: patch.examDate,
+          examTime: patch.examTime.trim().slice(0, 20),
+          venue: patch.venue.trim().slice(0, 60),
+          syllabus: patch.syllabus.trim().slice(0, FIELD_LIMITS.SYLLABUS_MAX),
+          preparedPercent: Math.min(100, Math.max(0, Math.round(patch.preparedPercent))),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
       }
     },
     [uid]
@@ -868,6 +1032,63 @@ export function useCampusData() {
     [uid, notes, uploadAttachmentForStudent]
   );
 
+  const updateNote = useCallback(
+    async (
+      noteId: string,
+      patch: {
+        subjectId: string;
+        subjectName: string;
+        title: string;
+        content: string;
+        resourceUrl: string;
+        materialType: MaterialType;
+        file?: File | null;
+        removeAttachment?: boolean;
+      }
+    ) => {
+      if (!uid) return;
+      const title = patch.title.trim().slice(0, FIELD_LIMITS.TITLE_MAX);
+      const resourceUrl = patch.resourceUrl.trim().slice(0, FIELD_LIMITS.URL_MAX);
+      if (!title) throw new Error('Note title is required.');
+      if (!isValidHttpUrl(resourceUrl)) {
+        throw new Error('Resource URL must start with http:// or https://');
+      }
+      const existing = notes.find((n) => n.id === noteId);
+      const attachmentMeta = patch.file ? await uploadAttachmentForStudent(patch.file) : null;
+      const path = `students/${uid}/notes/${noteId}`;
+      try {
+        const payload: Record<string, unknown> = {
+          subjectId: patch.subjectId,
+          subjectName: patch.subjectName.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+          title,
+          content: patch.content.trim().slice(0, FIELD_LIMITS.CONTENT_MAX),
+          resourceUrl,
+          materialType: patch.materialType,
+          updatedAt: serverTimestamp(),
+        };
+        if (attachmentMeta) {
+          Object.assign(payload, attachmentMeta);
+        } else if (patch.removeAttachment) {
+          payload.attachmentId = deleteField();
+          payload.attachmentName = deleteField();
+          payload.attachmentMimeType = deleteField();
+          payload.attachmentSize = deleteField();
+          payload.attachmentStorage = deleteField();
+        }
+        await updateDoc(doc(db, 'students', uid, 'notes', noteId), payload);
+        if ((attachmentMeta || patch.removeAttachment) && existing?.attachmentId) {
+          await deleteLocalFile(existing.attachmentId);
+          if (existing.attachmentStorage === 'SYNCED') {
+            await deleteDoc(doc(db, 'students', uid, 'attachments', existing.attachmentId)).catch(() => {});
+          }
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid, notes, uploadAttachmentForStudent]
+  );
+
   const deleteNote = useCallback(
     async (noteId: string) => {
       if (!uid) return;
@@ -924,6 +1145,44 @@ export function useCampusData() {
     [uid, roadmap]
   );
 
+  const updateRoadmapMilestone = useCallback(
+    async (
+      milestoneId: string,
+      patch: {
+        phase: string;
+        title: string;
+        description: string;
+        orderIndex: number;
+        status: MilestoneStatus;
+        skills: string[];
+      }
+    ) => {
+      if (!uid) return;
+      const title = patch.title.trim().slice(0, FIELD_LIMITS.TITLE_MAX);
+      const phase = patch.phase.trim().slice(0, FIELD_LIMITS.PHASE_MAX);
+      if (!title || !phase) throw new Error('Phase and title are required.');
+      const cleanSkills = patch.skills
+        .map((s) => s.trim().slice(0, FIELD_LIMITS.SKILL_ITEM_MAX))
+        .filter(Boolean)
+        .slice(0, FIELD_LIMITS.SKILLS_MAX_ITEMS);
+      const path = `students/${uid}/roadmap/${milestoneId}`;
+      try {
+        await updateDoc(doc(db, 'students', uid, 'roadmap', milestoneId), {
+          phase,
+          title,
+          description: patch.description.trim().slice(0, FIELD_LIMITS.ROADMAP_DESC_MAX),
+          orderIndex: Math.min(100, Math.max(0, Math.round(patch.orderIndex))),
+          status: patch.status,
+          skills: cleanSkills,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid]
+  );
+
   const updateMilestoneStatus = useCallback(
     async (milestoneId: string, status: MilestoneStatus) => {
       if (!uid) return;
@@ -969,6 +1228,38 @@ export function useCampusData() {
         });
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [uid]
+  );
+
+  const updateNotification = useCallback(
+    async (
+      notificationId: string,
+      patch: {
+        title: string;
+        message: string;
+        category: NotificationCategory;
+        isRead: boolean;
+      }
+    ) => {
+      if (!uid) return;
+      const title = patch.title.trim().slice(0, 140);
+      const message = patch.message.trim().slice(0, 500);
+      if (!title || !message) {
+        throw new Error('Alert title and message are required.');
+      }
+      const path = `students/${uid}/notifications/${notificationId}`;
+      try {
+        await updateDoc(doc(db, 'students', uid, 'notifications', notificationId), {
+          title,
+          message,
+          category: patch.category,
+          isRead: Boolean(patch.isRead),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
       }
     },
     [uid]
@@ -1244,6 +1535,25 @@ export function useCampusData() {
     [uid, attendanceLogs, holidays]
   );
 
+  const updateHolidayReason = useCallback(
+    async (date: string, reason: string) => {
+      if (!uid) return;
+      if (!FIELD_LIMITS.DATE_REGEX.test(date)) {
+        throw new Error('Date must be in YYYY-MM-DD format.');
+      }
+      const cleanReason = reason.trim().slice(0, 120) || 'College Holiday';
+      const path = `students/${uid}/holidays/${date}`;
+      try {
+        await updateDoc(doc(db, 'students', uid, 'holidays', date), {
+          reason: cleanReason,
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid]
+  );
+
   const removeDayHoliday = useCallback(
     async (date: string) => {
       if (!uid) return;
@@ -1287,22 +1597,28 @@ export function useCampusData() {
     updateSubjectDetails,
     deleteSubject,
     addTimetableSlot,
+    updateTimetableSlot,
     deleteTimetableSlot,
     addAssignment,
+    updateAssignment,
     attachFileToAssignment,
     updateAssignmentStatus,
     deleteAssignment,
     addExam,
+    updateExam,
     updateExamPrepared,
     deleteExam,
     addNote,
+    updateNote,
     attachFileToNote,
     deleteNote,
     resolveAttachmentBlob,
     addRoadmapMilestone,
+    updateRoadmapMilestone,
     updateMilestoneStatus,
     deleteRoadmapMilestone,
     createNotification,
+    updateNotification,
     markNotificationRead,
     deleteNotification,
     saveAiChatMessage,
@@ -1310,6 +1626,7 @@ export function useCampusData() {
     logDailyAttendance,
     deleteAttendanceLog,
     markDayHoliday,
+    updateHolidayReason,
     removeDayHoliday,
   };
 }

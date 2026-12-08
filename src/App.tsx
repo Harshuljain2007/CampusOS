@@ -191,7 +191,9 @@ function CampusOSWorkspace() {
                   onLogDailyAttendance={campus.logDailyAttendance}
                   onDeleteAttendanceLog={campus.deleteAttendanceLog}
                   onMarkHoliday={campus.markDayHoliday}
+                  onUpdateHolidayReason={campus.updateHolidayReason}
                   onRemoveHoliday={campus.removeDayHoliday}
+                  onUpdateTimetableSlot={campus.updateTimetableSlot}
                   onToggleAssignmentDone={(id, done) =>
                     campus.updateAssignmentStatus(id, done ? 'COMPLETED' : 'PENDING')
                   }
@@ -213,22 +215,28 @@ function CampusOSWorkspace() {
                   holidays={campus.holidays}
                   classesStartDate={campus.profile?.classesStartDate || DEFAULT_CLASSES_START_DATE}
                   onAddSubject={campus.addSubject}
+                  onUpdateSubjectDetails={campus.updateSubjectDetails}
                   onMarkAttendance={campus.markSubjectAttendance}
                   onLogDailyAttendance={campus.logDailyAttendance}
                   onDeleteAttendanceLog={campus.deleteAttendanceLog}
                   onMarkHoliday={campus.markDayHoliday}
+                  onUpdateHolidayReason={campus.updateHolidayReason}
                   onRemoveHoliday={campus.removeDayHoliday}
                   onDeleteSubject={campus.deleteSubject}
                   onAddTimetableSlot={campus.addTimetableSlot}
+                  onUpdateTimetableSlot={campus.updateTimetableSlot}
                   onDeleteTimetableSlot={campus.deleteTimetableSlot}
                   onAddAssignment={campus.addAssignment}
+                  onUpdateAssignment={campus.updateAssignment}
                   onAttachFileToAssignment={campus.attachFileToAssignment}
                   onUpdateAssignmentStatus={campus.updateAssignmentStatus}
                   onDeleteAssignment={campus.deleteAssignment}
                   onAddExam={campus.addExam}
+                  onUpdateExam={campus.updateExam}
                   onUpdateExamPrepared={campus.updateExamPrepared}
                   onDeleteExam={campus.deleteExam}
                   onAddNote={campus.addNote}
+                  onUpdateNote={campus.updateNote}
                   onAttachFileToNote={campus.attachFileToNote}
                   onDeleteNote={campus.deleteNote}
                   onResolveAttachment={campus.resolveAttachmentBlob}
@@ -255,7 +263,9 @@ function CampusOSWorkspace() {
                   assignments={campus.assignments}
                   exams={campus.exams}
                   roadmap={campus.roadmap}
+                  onUpdateSubjectDetails={campus.updateSubjectDetails}
                   onAddMilestone={campus.addRoadmapMilestone}
+                  onUpdateMilestone={campus.updateRoadmapMilestone}
                   onUpdateMilestoneStatus={campus.updateMilestoneStatus}
                   onDeleteMilestone={campus.deleteRoadmapMilestone}
                 />
@@ -275,6 +285,7 @@ function CampusOSWorkspace() {
                   onApplySharedDefault={campus.applySharedDefault}
                   onUpdateProfile={campus.updateProfile}
                   onCreateNotification={campus.createNotification}
+                  onUpdateNotification={campus.updateNotification}
                   onMarkNotificationRead={campus.markNotificationRead}
                   onDeleteNotification={campus.deleteNotification}
                 />

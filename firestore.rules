@@ -595,7 +595,12 @@ service cloud.firestore {
           incoming().ownerId == existing().ownerId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt']);
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'message', 'category', 'isRead', 'updatedAt'
+            ])
+          );
         allow delete: if isValidId(studentId) && isValidId(notificationId) && isVerifiedOwner(studentId);
       }
 
@@ -638,7 +643,13 @@ service cloud.firestore {
           isValidHoliday(incoming(), studentId) &&
           incoming().createdAt == request.time &&
           parentStudentExists(studentId);
-        allow update: if false;
+        allow update: if isValidId(studentId) && isValidId(holidayId) &&
+          isVerifiedOwner(studentId) &&
+          isValidHoliday(incoming(), studentId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().date == existing().date &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['reason']);
         allow delete: if isValidId(studentId) && isValidId(holidayId) && isVerifiedOwner(studentId);
       }
     }

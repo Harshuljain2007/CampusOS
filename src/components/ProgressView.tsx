@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Award, CheckCircle2, Circle, Clock, Plus, Trash2 } from 'lucide-react';
+import { Award, CheckCircle2, Circle, Clock, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import { getAttendancePercent } from '../lib/bunkCalculator';
 import {
   Assignment,
@@ -16,12 +16,37 @@ interface ProgressViewProps {
   assignments: Assignment[];
   exams: Exam[];
   roadmap: RoadmapMilestone[];
+  onUpdateSubjectDetails: (
+    subjectId: string,
+    patch: {
+      code: string;
+      name: string;
+      faculty: string;
+      credits: number;
+      attendedClasses: number;
+      totalClasses: number;
+      targetPercentage: number;
+      colorHex: string;
+      gradePoint: number;
+    }
+  ) => Promise<void>;
   onAddMilestone: (input: {
     phase: string;
     title: string;
     description: string;
     skills: string[];
   }) => Promise<void>;
+  onUpdateMilestone: (
+    milestoneId: string,
+    patch: {
+      phase: string;
+      title: string;
+      description: string;
+      orderIndex: number;
+      status: MilestoneStatus;
+      skills: string[];
+    }
+  ) => Promise<void>;
   onUpdateMilestoneStatus: (id: string, status: MilestoneStatus) => Promise<void>;
   onDeleteMilestone: (id: string) => Promise<void>;
 }
@@ -32,7 +57,9 @@ export function ProgressView({
   assignments,
   exams,
   roadmap,
+  onUpdateSubjectDetails,
   onAddMilestone,
+  onUpdateMilestone,
   onUpdateMilestoneStatus,
   onDeleteMilestone,
 }: ProgressViewProps) {
@@ -45,6 +72,18 @@ export function ProgressView({
 
   // Interactive What-If Grade Points map for SGPA calculation
   const [gradeOverrides, setGradeOverrides] = useState<Record<string, number>>({});
+  const [savingGrades, setSavingGrades] = useState(false);
+
+  // Inline Edit Milestone state
+  const [editingMilestoneId, setEditingMilestoneId] = useState<string | null>(null);
+  const [editMilestoneDraft, setEditMilestoneDraft] = useState<{
+    phase: string;
+    title: string;
+    description: string;
+    orderIndex: number;
+    status: MilestoneStatus;
+    skillsText: string;
+  } | null>(null);
 
   const metrics = useMemo(() => {
     const totalCredits = subjects.reduce((acc, s) => acc + s.credits, 0);
@@ -238,34 +277,78 @@ export function ProgressView({
               Add subjects with credits to estimate your SGPA.
             </p>
           ) : (
-            <div className="divide-y divide-slate-100">
-              {subjects.map((sub) => {
-                const gp = gradeOverrides[sub.id] ?? sub.gradePoint;
-                return (
-                  <div key={sub.id} className="py-3 first:pt-1 last:pb-0 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 truncate">{sub.name}</p>
-                      <p className="text-xs text-slate-500 tabular-nums">
-                        {sub.code} · {sub.credits} credits
-                      </p>
+            <div className="space-y-3">
+              <div className="divide-y divide-slate-100">
+                {subjects.map((sub) => {
+                  const gp = gradeOverrides[sub.id] ?? sub.gradePoint;
+                  return (
+                    <div key={sub.id} className="py-3 first:pt-1 last:pb-0 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 truncate">{sub.name}</p>
+                        <p className="text-xs text-slate-500 tabular-nums">
+                          {sub.code} · {sub.credits} credits
+                        </p>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        max={10}
+                        step={0.5}
+                        value={gp}
+                        onChange={(e) =>
+                          setGradeOverrides((prev) => ({
+                            ...prev,
+                            [sub.id]: Math.min(10, Math.max(0, Number(e.target.value) || 0)),
+                          }))
+                        }
+                        className="w-20 px-2.5 py-1.5 rounded-lg border border-slate-200 text-sm font-mono font-semibold text-right tabular-nums"
+                      />
                     </div>
-                    <input
-                      type="number"
-                      min={0}
-                      max={10}
-                      step={0.5}
-                      value={gp}
-                      onChange={(e) =>
-                        setGradeOverrides((prev) => ({
-                          ...prev,
-                          [sub.id]: Math.min(10, Math.max(0, Number(e.target.value) || 0)),
-                        }))
+                  );
+                })}
+              </div>
+              {Object.keys(gradeOverrides).length > 0 && (
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setGradeOverrides({})}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingGrades}
+                    onClick={async () => {
+                      setSavingGrades(true);
+                      try {
+                        for (const sub of subjects) {
+                          if (gradeOverrides[sub.id] !== undefined && gradeOverrides[sub.id] !== sub.gradePoint) {
+                            await onUpdateSubjectDetails(sub.id, {
+                              code: sub.code,
+                              name: sub.name,
+                              faculty: sub.faculty,
+                              credits: sub.credits,
+                              attendedClasses: sub.attendedClasses,
+                              totalClasses: sub.totalClasses,
+                              targetPercentage: sub.targetPercentage,
+                              colorHex: sub.colorHex,
+                              gradePoint: gradeOverrides[sub.id],
+                            });
+                          }
+                        }
+                        setGradeOverrides({});
+                      } finally {
+                        setSavingGrades(false);
                       }
-                      className="w-20 px-2.5 py-1.5 rounded-lg border border-slate-200 text-sm font-mono font-semibold text-right tabular-nums"
-                    />
-                  </div>
-                );
-              })}
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingGrades ? 'Saving...' : 'Save Grade Points'}</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -378,6 +461,151 @@ export function ProgressView({
                   <Circle className="w-5 h-5 text-slate-300 shrink-0" />
                 );
 
+              const isEditingMilestone =
+                editingMilestoneId === item.id && editMilestoneDraft !== null;
+              if (isEditingMilestone && editMilestoneDraft) {
+                return (
+                  <form
+                    key={item.id}
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setSaving(true);
+                      try {
+                        await onUpdateMilestone(item.id, {
+                          phase: editMilestoneDraft.phase,
+                          title: editMilestoneDraft.title,
+                          description: editMilestoneDraft.description,
+                          orderIndex: editMilestoneDraft.orderIndex,
+                          status: editMilestoneDraft.status,
+                          skills: editMilestoneDraft.skillsText
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        });
+                        setEditingMilestoneId(null);
+                        setEditMilestoneDraft(null);
+                      } finally {
+                        setSaving(false);
+                      }
+                    }}
+                    className="bg-white border-2 border-blue-200 rounded-2xl p-5 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-blue-700">Editing Milestone</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingMilestoneId(null);
+                          setEditMilestoneDraft(null);
+                        }}
+                        className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="space-y-1 text-xs font-medium text-slate-700">
+                        <span>Phase</span>
+                        <input
+                          type="text"
+                          required
+                          maxLength={80}
+                          value={editMilestoneDraft.phase}
+                          onChange={(e) =>
+                            setEditMilestoneDraft({
+                              ...editMilestoneDraft,
+                              phase: e.target.value,
+                            })
+                          }
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs font-medium text-slate-700">
+                        <span>Status</span>
+                        <select
+                          value={editMilestoneDraft.status}
+                          onChange={(e) =>
+                            setEditMilestoneDraft({
+                              ...editMilestoneDraft,
+                              status: e.target.value as MilestoneStatus,
+                            })
+                          }
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-sm bg-white"
+                        >
+                          <option value="NOT_STARTED">Planned</option>
+                          <option value="IN_PROGRESS">In Progress</option>
+                          <option value="COMPLETED">Completed</option>
+                        </select>
+                      </label>
+                    </div>
+                    <label className="block space-y-1 text-xs font-medium text-slate-700">
+                      <span>Title</span>
+                      <input
+                        type="text"
+                        required
+                        maxLength={160}
+                        value={editMilestoneDraft.title}
+                        onChange={(e) =>
+                          setEditMilestoneDraft({
+                            ...editMilestoneDraft,
+                            title: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs font-medium text-slate-700">
+                      <span>Description</span>
+                      <textarea
+                        rows={2}
+                        maxLength={600}
+                        value={editMilestoneDraft.description}
+                        onChange={(e) =>
+                          setEditMilestoneDraft({
+                            ...editMilestoneDraft,
+                            description: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs font-medium text-slate-700">
+                      <span>Skills (comma-separated)</span>
+                      <input
+                        type="text"
+                        value={editMilestoneDraft.skillsText}
+                        onChange={(e) =>
+                          setEditMilestoneDraft({
+                            ...editMilestoneDraft,
+                            skillsText: e.target.value,
+                          })
+                        }
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
+                      />
+                    </label>
+                    <div className="flex justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingMilestoneId(null);
+                          setEditMilestoneDraft(null);
+                        }}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={saving}
+                        className="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                      >
+                        {saving ? 'Saving...' : 'Save Milestone'}
+                      </button>
+                    </div>
+                  </form>
+                );
+              }
+
               return (
                 <div
                   key={item.id}
@@ -391,14 +619,34 @@ export function ProgressView({
                           {item.phase}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        aria-label="Delete milestone"
-                        onClick={() => onDeleteMilestone(item.id)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          aria-label="Edit milestone"
+                          onClick={() => {
+                            setEditingMilestoneId(item.id);
+                            setEditMilestoneDraft({
+                              phase: item.phase,
+                              title: item.title,
+                              description: item.description,
+                              orderIndex: item.orderIndex,
+                              status: item.status,
+                              skillsText: item.skills.join(', '),
+                            });
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-blue-50 cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Delete milestone"
+                          onClick={() => onDeleteMilestone(item.id)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                     <h3 className="text-base font-semibold text-slate-900">{item.title}</h3>
                     {item.description && (

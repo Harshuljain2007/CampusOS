@@ -12,6 +12,7 @@ import {
   FileText,
   GraduationCap,
   Paperclip,
+  Pencil,
   Plus,
   Sparkles,
   Trash2,
@@ -71,6 +72,20 @@ interface CollegeHubProps {
     colorHex: string;
     gradePoint: number;
   }) => Promise<void>;
+  onUpdateSubjectDetails: (
+    subjectId: string,
+    patch: {
+      code: string;
+      name: string;
+      faculty: string;
+      credits: number;
+      attendedClasses: number;
+      totalClasses: number;
+      targetPercentage: number;
+      colorHex: string;
+      gradePoint: number;
+    }
+  ) => Promise<void>;
   onMarkAttendance: (subject: Subject, attendedDelta: number, totalDelta: number) => Promise<void>;
   onLogDailyAttendance: (
     subject: Subject,
@@ -80,6 +95,7 @@ interface CollegeHubProps {
   ) => Promise<void>;
   onDeleteAttendanceLog: (log: AttendanceLog) => Promise<void>;
   onMarkHoliday: (date: string, reason?: string) => Promise<void>;
+  onUpdateHolidayReason: (date: string, reason: string) => Promise<void>;
   onRemoveHoliday: (date: string) => Promise<void>;
   onDeleteSubject: (subjectId: string) => Promise<void>;
   onAddTimetableSlot: (input: {
@@ -92,6 +108,19 @@ interface CollegeHubProps {
     room: string;
     slotType: SlotType;
   }) => Promise<void>;
+  onUpdateTimetableSlot: (
+    slotId: string,
+    patch: {
+      subjectId: string;
+      subjectName: string;
+      subjectCode: string;
+      dayOfWeek: DayOfWeek;
+      startTime: string;
+      endTime: string;
+      room: string;
+      slotType: SlotType;
+    }
+  ) => Promise<void>;
   onDeleteTimetableSlot: (slotId: string) => Promise<void>;
   onAddAssignment: (input: {
     subjectId: string;
@@ -102,6 +131,20 @@ interface CollegeHubProps {
     priority: PriorityLevel;
     file?: File | null;
   }) => Promise<void>;
+  onUpdateAssignment: (
+    assignmentId: string,
+    patch: {
+      subjectId: string;
+      subjectName: string;
+      title: string;
+      description: string;
+      dueDate: string;
+      priority: PriorityLevel;
+      status: AssignmentStatus;
+      file?: File | null;
+      removeAttachment?: boolean;
+    }
+  ) => Promise<void>;
   onAttachFileToAssignment: (assignmentId: string, file: File) => Promise<void>;
   onUpdateAssignmentStatus: (id: string, status: AssignmentStatus) => Promise<void>;
   onDeleteAssignment: (id: string) => Promise<void>;
@@ -115,6 +158,20 @@ interface CollegeHubProps {
     venue: string;
     syllabus: string;
   }) => Promise<void>;
+  onUpdateExam: (
+    examId: string,
+    patch: {
+      subjectId: string;
+      subjectName: string;
+      title: string;
+      examType: ExamType;
+      examDate: string;
+      examTime: string;
+      venue: string;
+      syllabus: string;
+      preparedPercent: number;
+    }
+  ) => Promise<void>;
   onUpdateExamPrepared: (id: string, preparedPercent: number) => Promise<void>;
   onDeleteExam: (id: string) => Promise<void>;
   onAddNote: (input: {
@@ -126,6 +183,19 @@ interface CollegeHubProps {
     materialType: MaterialType;
     file?: File | null;
   }) => Promise<void>;
+  onUpdateNote: (
+    noteId: string,
+    patch: {
+      subjectId: string;
+      subjectName: string;
+      title: string;
+      content: string;
+      resourceUrl: string;
+      materialType: MaterialType;
+      file?: File | null;
+      removeAttachment?: boolean;
+    }
+  ) => Promise<void>;
   onAttachFileToNote: (noteId: string, file: File) => Promise<void>;
   onDeleteNote: (id: string) => Promise<void>;
   onResolveAttachment: (
@@ -225,22 +295,28 @@ export function CollegeHub({
   holidays,
   classesStartDate,
   onAddSubject,
+  onUpdateSubjectDetails,
   onMarkAttendance,
   onLogDailyAttendance,
   onDeleteAttendanceLog,
   onMarkHoliday,
+  onUpdateHolidayReason,
   onRemoveHoliday,
   onDeleteSubject,
   onAddTimetableSlot,
+  onUpdateTimetableSlot,
   onDeleteTimetableSlot,
   onAddAssignment,
+  onUpdateAssignment,
   onAttachFileToAssignment,
   onUpdateAssignmentStatus,
   onDeleteAssignment,
   onAddExam,
+  onUpdateExam,
   onUpdateExamPrepared,
   onDeleteExam,
   onAddNote,
+  onUpdateNote,
   onAttachFileToNote,
   onDeleteNote,
   onResolveAttachment,
@@ -317,6 +393,68 @@ export function CollegeHub({
     url: string;
     name: string;
     mimeType: string;
+  } | null>(null);
+
+  // Inline Edit States across all entities
+  const [editingSubjectId, setEditingSubjectId] = useState<string | null>(null);
+  const [editSubDraft, setEditSubDraft] = useState<{
+    code: string;
+    name: string;
+    faculty: string;
+    credits: number;
+    attendedClasses: number;
+    totalClasses: number;
+    targetPercentage: number;
+    colorHex: string;
+    gradePoint: number;
+  } | null>(null);
+
+  const [editingHolidayDate, setEditingHolidayDate] = useState<string | null>(null);
+  const [editHolidayReasonDraft, setEditHolidayReasonDraft] = useState('');
+
+  const [editingSlotId, setEditingSlotId] = useState<string | null>(null);
+  const [editSlotDraft, setEditSlotDraft] = useState<{
+    subjectId: string;
+    dayOfWeek: DayOfWeek;
+    startTime: string;
+    endTime: string;
+    room: string;
+    slotType: SlotType;
+  } | null>(null);
+
+  const [editingAsgId, setEditingAsgId] = useState<string | null>(null);
+  const [editAsgDraft, setEditAsgDraft] = useState<{
+    subjectId: string;
+    title: string;
+    description: string;
+    dueDate: string;
+    priority: PriorityLevel;
+    status: AssignmentStatus;
+    file: File | null;
+    removeAttachment: boolean;
+  } | null>(null);
+
+  const [editingExamId, setEditingExamId] = useState<string | null>(null);
+  const [editExamDraft, setEditExamDraft] = useState<{
+    subjectId: string;
+    title: string;
+    examType: ExamType;
+    examDate: string;
+    examTime: string;
+    venue: string;
+    syllabus: string;
+    preparedPercent: number;
+  } | null>(null);
+
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [editNoteDraft, setEditNoteDraft] = useState<{
+    subjectId: string;
+    materialType: MaterialType;
+    title: string;
+    content: string;
+    resourceUrl: string;
+    file: File | null;
+    removeAttachment: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -944,6 +1082,193 @@ export function CollegeHub({
                     sub.totalClasses,
                     sub.targetPercentage
                   );
+                  const isEditingSub = editingSubjectId === sub.id && editSubDraft !== null;
+                  if (isEditingSub && editSubDraft) {
+                    return (
+                      <form
+                        key={sub.id}
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          setFormError(null);
+                          if (editSubDraft.attendedClasses > editSubDraft.totalClasses) {
+                            setFormError('Attended classes cannot exceed held classes.');
+                            return;
+                          }
+                          setSaving(true);
+                          try {
+                            await onUpdateSubjectDetails(sub.id, editSubDraft);
+                            setEditingSubjectId(null);
+                            setEditSubDraft(null);
+                          } catch (err) {
+                            setFormError(err instanceof Error ? err.message : 'Unable to update subject.');
+                          } finally {
+                            setSaving(false);
+                          }
+                        }}
+                        className="bg-white border-2 border-blue-200 rounded-2xl p-5 space-y-4"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-blue-700">
+                            Editing Subject · {sub.code}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingSubjectId(null);
+                              setEditSubDraft(null);
+                            }}
+                            className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <label className="space-y-1 text-xs font-medium text-slate-700">
+                            <span>Code</span>
+                            <input
+                              type="text"
+                              required
+                              maxLength={20}
+                              value={editSubDraft.code}
+                              onChange={(e) =>
+                                setEditSubDraft({ ...editSubDraft, code: e.target.value })
+                              }
+                              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                            />
+                          </label>
+                          <label className="sm:col-span-2 space-y-1 text-xs font-medium text-slate-700">
+                            <span>Subject Name</span>
+                            <input
+                              type="text"
+                              required
+                              maxLength={100}
+                              value={editSubDraft.name}
+                              onChange={(e) =>
+                                setEditSubDraft({ ...editSubDraft, name: e.target.value })
+                              }
+                              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                            />
+                          </label>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
+                          <label className="col-span-2 space-y-1 text-xs font-medium text-slate-700">
+                            <span>Faculty</span>
+                            <input
+                              type="text"
+                              maxLength={80}
+                              value={editSubDraft.faculty}
+                              onChange={(e) =>
+                                setEditSubDraft({ ...editSubDraft, faculty: e.target.value })
+                              }
+                              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                            />
+                          </label>
+                          <label className="space-y-1 text-xs font-medium text-slate-700">
+                            <span>Attended</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={500}
+                              value={editSubDraft.attendedClasses}
+                              onChange={(e) =>
+                                setEditSubDraft({
+                                  ...editSubDraft,
+                                  attendedClasses: Math.max(0, Number(e.target.value)),
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums"
+                            />
+                          </label>
+                          <label className="space-y-1 text-xs font-medium text-slate-700">
+                            <span>Held</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={500}
+                              value={editSubDraft.totalClasses}
+                              onChange={(e) =>
+                                setEditSubDraft({
+                                  ...editSubDraft,
+                                  totalClasses: Math.max(0, Number(e.target.value)),
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums"
+                            />
+                          </label>
+                          <label className="space-y-1 text-xs font-medium text-slate-700">
+                            <span>Credits</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={6}
+                              value={editSubDraft.credits}
+                              onChange={(e) =>
+                                setEditSubDraft({
+                                  ...editSubDraft,
+                                  credits: Number(e.target.value),
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums"
+                            />
+                          </label>
+                          <label className="space-y-1 text-xs font-medium text-slate-700">
+                            <span>Target %</span>
+                            <input
+                              type="number"
+                              min={50}
+                              max={100}
+                              value={editSubDraft.targetPercentage}
+                              onChange={(e) =>
+                                setEditSubDraft({
+                                  ...editSubDraft,
+                                  targetPercentage: Number(e.target.value),
+                                })
+                              }
+                              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums"
+                            />
+                          </label>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                          <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700">
+                            <span>Grade Point (0–10)</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={10}
+                              step={0.5}
+                              value={editSubDraft.gradePoint}
+                              onChange={(e) =>
+                                setEditSubDraft({
+                                  ...editSubDraft,
+                                  gradePoint: Number(e.target.value),
+                                })
+                              }
+                              className="w-20 px-2.5 py-1.5 rounded-lg border border-slate-300 text-sm tabular-nums"
+                            />
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingSubjectId(null);
+                                setEditSubDraft(null);
+                              }}
+                              className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={saving}
+                              className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+                            >
+                              {saving ? 'Saving...' : 'Save Changes'}
+                            </button>
+                          </div>
+                        </div>
+                      </form>
+                    );
+                  }
                   return (
                     <div
                       key={sub.id}
@@ -963,7 +1288,7 @@ export function CollegeHub({
                           <h3 className="text-base font-semibold text-slate-900">{sub.name}</h3>
                         </div>
 
-                        <div className="flex items-center gap-4 shrink-0">
+                        <div className="flex items-center gap-3 shrink-0">
                           <div className="text-right">
                             <div className="text-xl font-bold text-slate-900 font-mono tabular-nums">
                               {summary.percent}%
@@ -980,6 +1305,27 @@ export function CollegeHub({
                               {summary.statusLabel}
                             </div>
                           </div>
+                          <button
+                            type="button"
+                            aria-label={`Edit ${sub.name}`}
+                            onClick={() => {
+                              setEditingSubjectId(sub.id);
+                              setEditSubDraft({
+                                code: sub.code,
+                                name: sub.name,
+                                faculty: sub.faculty,
+                                credits: sub.credits,
+                                attendedClasses: sub.attendedClasses,
+                                totalClasses: sub.totalClasses,
+                                targetPercentage: sub.targetPercentage,
+                                colorHex: sub.colorHex,
+                                gradePoint: sub.gradePoint,
+                              });
+                            }}
+                            className="p-2 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
                           <button
                             type="button"
                             aria-label={`Delete ${sub.name}`}
@@ -1333,29 +1679,90 @@ export function CollegeHub({
                     <p className="text-xs font-semibold text-slate-500">
                       Marked Holidays / Chutti Days ({holidays.length})
                     </p>
-                    <div className="divide-y divide-slate-100 max-h-40 overflow-y-auto">
-                      {holidays.map((h) => (
-                        <div
-                          key={h.id}
-                          className="py-2 flex items-center justify-between gap-3 text-xs"
-                        >
-                          <div className="min-w-0 flex items-center gap-2">
-                            <span className="font-mono text-amber-700 font-semibold tabular-nums shrink-0">
-                              {h.date}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-slate-700 truncate">{h.reason}</span>
+                    <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto">
+                      {holidays.map((h) => {
+                        const isEditingHoliday = editingHolidayDate === h.date;
+                        return (
+                          <div key={h.id} className="py-2 flex items-center justify-between gap-3 text-xs">
+                            {isEditingHoliday ? (
+                              <form
+                                onSubmit={async (e) => {
+                                  e.preventDefault();
+                                  setFormError(null);
+                                  setHolidayBusy(true);
+                                  try {
+                                    await onUpdateHolidayReason(h.date, editHolidayReasonDraft);
+                                    setEditingHolidayDate(null);
+                                  } catch (err) {
+                                    setFormError(
+                                      err instanceof Error ? err.message : 'Unable to update holiday reason.'
+                                    );
+                                  } finally {
+                                    setHolidayBusy(false);
+                                  }
+                                }}
+                                className="flex-1 flex items-center gap-2"
+                              >
+                                <span className="font-mono text-amber-700 font-semibold tabular-nums shrink-0">
+                                  {h.date}
+                                </span>
+                                <input
+                                  type="text"
+                                  maxLength={120}
+                                  value={editHolidayReasonDraft}
+                                  onChange={(e) => setEditHolidayReasonDraft(e.target.value)}
+                                  className="flex-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs"
+                                />
+                                <button
+                                  type="submit"
+                                  disabled={holidayBusy}
+                                  className="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer"
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingHolidayDate(null)}
+                                  className="px-2 py-1 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </form>
+                            ) : (
+                              <>
+                                <div className="min-w-0 flex items-center gap-2">
+                                  <span className="font-mono text-amber-700 font-semibold tabular-nums shrink-0">
+                                    {h.date}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-slate-700 truncate">{h.reason}</span>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    aria-label={`Edit holiday ${h.date}`}
+                                    onClick={() => {
+                                      setEditingHolidayDate(h.date);
+                                      setEditHolidayReasonDraft(h.reason);
+                                    }}
+                                    className="p-1 text-slate-400 hover:text-blue-600 rounded hover:bg-blue-50 cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove holiday ${h.date}`}
+                                    onClick={() => onRemoveHoliday(h.date)}
+                                    className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </>
+                            )}
                           </div>
-                          <button
-                            type="button"
-                            aria-label={`Remove holiday ${h.date}`}
-                            onClick={() => onRemoveHoliday(h.date)}
-                            className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -1363,46 +1770,76 @@ export function CollegeHub({
                 {attendanceLogs.length > 0 && (
                   <div className="space-y-2 pt-2 border-t border-slate-100">
                     <p className="text-xs font-semibold text-slate-500">
-                      Recent Lecture Log History
+                      Recent Lecture Log History (Tap status to edit)
                     </p>
                     <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
-                      {attendanceLogs.slice(0, 20).map((log) => (
-                        <div
-                          key={log.id}
-                          className="py-2.5 flex items-center justify-between gap-3 text-xs"
-                        >
-                          <div className="min-w-0 flex items-center gap-2">
-                            <span className="font-mono text-slate-500 tabular-nums shrink-0">
-                              {log.date}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-semibold text-slate-900 truncate">
-                              {log.subjectCode} · {log.subjectName}
-                            </span>
+                      {attendanceLogs.slice(0, 20).map((log) => {
+                        const sub = subjects.find((s) => s.id === log.subjectId);
+                        const busy = dailyBusyKey === `${log.subjectId}_${log.slotKey}`;
+                        return (
+                          <div
+                            key={log.id}
+                            className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0 flex items-center gap-2">
+                              <span className="font-mono text-slate-500 tabular-nums shrink-0">
+                                {log.date}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-semibold text-slate-900 truncate">
+                                {log.subjectCode} · {log.subjectName}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {sub ? (
+                                (['PRESENT', 'ABSENT', 'CANCELLED'] as const).map((st) => (
+                                  <button
+                                    key={st}
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={async () => {
+                                      setFormError(null);
+                                      setDailyBusyKey(`${sub.id}_${log.slotKey}`);
+                                      try {
+                                        await onLogDailyAttendance(sub, log.date, log.slotKey, st);
+                                      } catch (err) {
+                                        setFormError(
+                                          err instanceof Error
+                                            ? err.message
+                                            : 'Unable to update attendance entry.'
+                                        );
+                                      } finally {
+                                        setDailyBusyKey(null);
+                                      }
+                                    }}
+                                    className={`px-2 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+                                      log.status === st
+                                        ? st === 'PRESENT'
+                                          ? 'bg-emerald-600 text-white'
+                                          : st === 'ABSENT'
+                                          ? 'bg-red-600 text-white'
+                                          : 'bg-slate-800 text-white'
+                                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                    }`}
+                                  >
+                                    {st === 'PRESENT' ? 'P' : st === 'ABSENT' ? 'A' : 'Off'}
+                                  </button>
+                                ))
+                              ) : (
+                                <span className="font-semibold text-slate-600">{log.status}</span>
+                              )}
+                              <button
+                                type="button"
+                                aria-label="Undo attendance log"
+                                onClick={() => onDeleteAttendanceLog(log)}
+                                className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span
-                              className={`font-semibold ${
-                                log.status === 'PRESENT'
-                                  ? 'text-emerald-600'
-                                  : log.status === 'ABSENT'
-                                  ? 'text-red-600'
-                                  : 'text-slate-500'
-                              }`}
-                            >
-                              {log.status}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label="Undo attendance log"
-                              onClick={() => onDeleteAttendanceLog(log)}
-                              className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -1633,37 +2070,203 @@ export function CollegeHub({
                 No classes scheduled on {selectedDay}.
               </div>
             ) : (
-              daySlots.map((slot) => (
-                <div
-                  key={slot.id}
-                  className="p-4 sm:p-5 flex items-center justify-between gap-4"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 text-xs text-slate-500 font-mono tabular-nums">
-                      <span>
-                        {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{slot.room || 'TBA'}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-sans font-semibold text-blue-600">
-                        {slot.slotType}
-                      </span>
-                    </div>
-                    <p className="text-sm sm:text-base font-semibold text-slate-900 truncate">
-                      {slot.subjectCode} · {slot.subjectName}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Remove slot"
-                    onClick={() => onDeleteTimetableSlot(slot.id)}
-                    className="p-2 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors shrink-0 cursor-pointer"
+              daySlots.map((slot) => {
+                const isEditingSlot = editingSlotId === slot.id && editSlotDraft !== null;
+                if (isEditingSlot && editSlotDraft) {
+                  return (
+                    <form
+                      key={slot.id}
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setFormError(null);
+                        const chosen = subjects.find((s) => s.id === editSlotDraft.subjectId) ?? {
+                          id: slot.subjectId,
+                          name: slot.subjectName,
+                          code: slot.subjectCode,
+                        };
+                        setSaving(true);
+                        try {
+                          await onUpdateTimetableSlot(slot.id, {
+                            subjectId: chosen.id,
+                            subjectName: chosen.name,
+                            subjectCode: chosen.code,
+                            dayOfWeek: editSlotDraft.dayOfWeek,
+                            startTime: editSlotDraft.startTime,
+                            endTime: editSlotDraft.endTime,
+                            room: editSlotDraft.room,
+                            slotType: editSlotDraft.slotType,
+                          });
+                          setSelectedDay(editSlotDraft.dayOfWeek);
+                          setEditingSlotId(null);
+                          setEditSlotDraft(null);
+                        } catch (err) {
+                          setFormError(err instanceof Error ? err.message : 'Unable to update slot.');
+                        } finally {
+                          setSaving(false);
+                        }
+                      }}
+                      className="p-4 sm:p-5 bg-blue-50/30 space-y-4"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Subject</span>
+                          <select
+                            value={editSlotDraft.subjectId}
+                            onChange={(e) =>
+                              setEditSlotDraft({ ...editSlotDraft, subjectId: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                          >
+                            {subjects.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.code} — {s.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Day</span>
+                          <select
+                            value={editSlotDraft.dayOfWeek}
+                            onChange={(e) =>
+                              setEditSlotDraft({
+                                ...editSlotDraft,
+                                dayOfWeek: e.target.value as DayOfWeek,
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                          >
+                            {DAYS.map((d) => (
+                              <option key={d} value={d}>
+                                {d}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Type</span>
+                          <select
+                            value={editSlotDraft.slotType}
+                            onChange={(e) =>
+                              setEditSlotDraft({
+                                ...editSlotDraft,
+                                slotType: e.target.value as SlotType,
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                          >
+                            <option value="LECTURE">LECTURE</option>
+                            <option value="LAB">LAB</option>
+                            <option value="TUTORIAL">TUTORIAL</option>
+                          </select>
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Start Time (12h)</span>
+                          <Time12hPicker
+                            value24={editSlotDraft.startTime}
+                            onChange24={(next) =>
+                              setEditSlotDraft({ ...editSlotDraft, startTime: next })
+                            }
+                          />
+                        </div>
+                        <div className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>End Time (12h)</span>
+                          <Time12hPicker
+                            value24={editSlotDraft.endTime}
+                            onChange24={(next) =>
+                              setEditSlotDraft({ ...editSlotDraft, endTime: next })
+                            }
+                          />
+                        </div>
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Room / Lab</span>
+                          <input
+                            type="text"
+                            maxLength={40}
+                            value={editSlotDraft.room}
+                            onChange={(e) =>
+                              setEditSlotDraft({ ...editSlotDraft, room: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingSlotId(null);
+                            setEditSlotDraft(null);
+                          }}
+                          className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={saving}
+                          className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                        >
+                          {saving ? 'Saving...' : 'Save Slot'}
+                        </button>
+                      </div>
+                    </form>
+                  );
+                }
+                return (
+                  <div
+                    key={slot.id}
+                    className="p-4 sm:p-5 flex items-center justify-between gap-4"
                   >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 text-xs text-slate-500 font-mono tabular-nums">
+                        <span>
+                          {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{slot.room || 'TBA'}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-sans font-semibold text-blue-600">
+                          {slot.slotType}
+                        </span>
+                      </div>
+                      <p className="text-sm sm:text-base font-semibold text-slate-900 truncate">
+                        {slot.subjectCode} · {slot.subjectName}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        aria-label="Edit slot"
+                        onClick={() => {
+                          setEditingSlotId(slot.id);
+                          setEditSlotDraft({
+                            subjectId: slot.subjectId,
+                            dayOfWeek: slot.dayOfWeek,
+                            startTime: slot.startTime,
+                            endTime: slot.endTime,
+                            room: slot.room,
+                            slotType: slot.slotType,
+                          });
+                        }}
+                        className="p-2 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Remove slot"
+                        onClick={() => onDeleteTimetableSlot(slot.id)}
+                        className="p-2 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
             )}
           </div>
         </div>
@@ -1847,6 +2450,196 @@ export function CollegeHub({
               filteredAssignments.map((asg) => {
                 const daysLeft = daysUntilDate(asg.dueDate);
                 const busyFile = fileBusyId === asg.id;
+                const isEditingAsg = editingAsgId === asg.id && editAsgDraft !== null;
+                if (isEditingAsg && editAsgDraft) {
+                  return (
+                    <form
+                      key={asg.id}
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setFormError(null);
+                        const chosen = subjects.find((s) => s.id === editAsgDraft.subjectId) ?? {
+                          id: asg.subjectId,
+                          name: asg.subjectName,
+                        };
+                        setSaving(true);
+                        try {
+                          await onUpdateAssignment(asg.id, {
+                            subjectId: chosen.id,
+                            subjectName: chosen.name,
+                            title: editAsgDraft.title,
+                            description: editAsgDraft.description,
+                            dueDate: editAsgDraft.dueDate,
+                            priority: editAsgDraft.priority,
+                            status: editAsgDraft.status,
+                            file: editAsgDraft.file,
+                            removeAttachment: editAsgDraft.removeAttachment,
+                          });
+                          setEditingAsgId(null);
+                          setEditAsgDraft(null);
+                        } catch (err) {
+                          setFormError(
+                            err instanceof Error ? err.message : 'Unable to update assignment.'
+                          );
+                        } finally {
+                          setSaving(false);
+                        }
+                      }}
+                      className="p-4 sm:p-5 bg-blue-50/30 space-y-4"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Subject</span>
+                          <select
+                            value={editAsgDraft.subjectId}
+                            onChange={(e) =>
+                              setEditAsgDraft({ ...editAsgDraft, subjectId: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                          >
+                            {subjects.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.code} — {s.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Due Date</span>
+                          <input
+                            type="date"
+                            required
+                            value={editAsgDraft.dueDate}
+                            onChange={(e) =>
+                              setEditAsgDraft({ ...editAsgDraft, dueDate: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white tabular-nums"
+                          />
+                        </label>
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Priority</span>
+                          <select
+                            value={editAsgDraft.priority}
+                            onChange={(e) =>
+                              setEditAsgDraft({
+                                ...editAsgDraft,
+                                priority: e.target.value as PriorityLevel,
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                          >
+                            <option value="HIGH">HIGH</option>
+                            <option value="MEDIUM">MEDIUM</option>
+                            <option value="LOW">LOW</option>
+                          </select>
+                        </label>
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Status</span>
+                          <select
+                            value={editAsgDraft.status}
+                            onChange={(e) =>
+                              setEditAsgDraft({
+                                ...editAsgDraft,
+                                status: e.target.value as AssignmentStatus,
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                          >
+                            <option value="PENDING">Pending</option>
+                            <option value="IN_PROGRESS">In Progress</option>
+                            <option value="COMPLETED">Completed</option>
+                          </select>
+                        </label>
+                      </div>
+                      <label className="block space-y-1 text-xs font-medium text-slate-700">
+                        <span>Title</span>
+                        <input
+                          type="text"
+                          required
+                          maxLength={160}
+                          value={editAsgDraft.title}
+                          onChange={(e) =>
+                            setEditAsgDraft({ ...editAsgDraft, title: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                        />
+                      </label>
+                      <label className="block space-y-1 text-xs font-medium text-slate-700">
+                        <span>Notes / Requirements</span>
+                        <textarea
+                          rows={2}
+                          maxLength={1000}
+                          value={editAsgDraft.description}
+                          onChange={(e) =>
+                            setEditAsgDraft({ ...editAsgDraft, description: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                        />
+                      </label>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 font-semibold text-slate-800 cursor-pointer">
+                            <Paperclip className="w-3.5 h-3.5 text-blue-600" />
+                            <span>
+                              {editAsgDraft.file
+                                ? editAsgDraft.file.name
+                                : asg.attachmentName && !editAsgDraft.removeAttachment
+                                ? `Replace (${asg.attachmentName})`
+                                : 'Attach PDF / DOC'}
+                            </span>
+                            <input
+                              type="file"
+                              accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp"
+                              className="sr-only"
+                              onChange={(e) =>
+                                setEditAsgDraft({
+                                  ...editAsgDraft,
+                                  file: e.target.files?.[0] ?? null,
+                                  removeAttachment: false,
+                                })
+                              }
+                            />
+                          </label>
+                          {((asg.attachmentId && !editAsgDraft.removeAttachment) ||
+                            editAsgDraft.file) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditAsgDraft({
+                                  ...editAsgDraft,
+                                  file: null,
+                                  removeAttachment: true,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg text-red-600 hover:bg-red-50 font-semibold cursor-pointer"
+                            >
+                              Remove File
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingAsgId(null);
+                              setEditAsgDraft(null);
+                            }}
+                            className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={saving}
+                            className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                          >
+                            {saving ? 'Saving...' : 'Save Changes'}
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  );
+                }
                 return (
                   <div
                     key={asg.id}
@@ -1919,6 +2712,26 @@ export function CollegeHub({
                           <option value="IN_PROGRESS">In Progress</option>
                           <option value="COMPLETED">Completed</option>
                         </select>
+                        <button
+                          type="button"
+                          aria-label="Edit assignment"
+                          onClick={() => {
+                            setEditingAsgId(asg.id);
+                            setEditAsgDraft({
+                              subjectId: asg.subjectId,
+                              title: asg.title,
+                              description: asg.description,
+                              dueDate: asg.dueDate,
+                              priority: asg.priority,
+                              status: asg.status,
+                              file: null,
+                              removeAttachment: false,
+                            });
+                          }}
+                          className="p-2 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-blue-50 cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
                         <button
                           type="button"
                           aria-label="Delete assignment"
@@ -2127,6 +2940,175 @@ export function CollegeHub({
               {exams.map((ex) => {
                 const daysLeft = daysUntilDate(ex.examDate);
                 const plan = studyPlans[ex.id];
+                const isEditingExam = editingExamId === ex.id && editExamDraft !== null;
+                if (isEditingExam && editExamDraft) {
+                  return (
+                    <form
+                      key={ex.id}
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setFormError(null);
+                        const chosen = subjects.find((s) => s.id === editExamDraft.subjectId) ?? {
+                          id: ex.subjectId,
+                          name: ex.subjectName,
+                        };
+                        setSaving(true);
+                        try {
+                          await onUpdateExam(ex.id, {
+                            subjectId: chosen.id,
+                            subjectName: chosen.name,
+                            title: editExamDraft.title,
+                            examType: editExamDraft.examType,
+                            examDate: editExamDraft.examDate,
+                            examTime: formatTime12h(editExamDraft.examTime),
+                            venue: editExamDraft.venue,
+                            syllabus: editExamDraft.syllabus,
+                            preparedPercent: editExamDraft.preparedPercent,
+                          });
+                          setEditingExamId(null);
+                          setEditExamDraft(null);
+                        } catch (err) {
+                          setFormError(err instanceof Error ? err.message : 'Unable to update exam.');
+                        } finally {
+                          setSaving(false);
+                        }
+                      }}
+                      className="bg-white border-2 border-blue-200 rounded-2xl p-5 space-y-3.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-blue-700">Editing Exam</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingExamId(null);
+                            setEditExamDraft(null);
+                          }}
+                          className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Subject</span>
+                          <select
+                            value={editExamDraft.subjectId}
+                            onChange={(e) =>
+                              setEditExamDraft({ ...editExamDraft, subjectId: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                          >
+                            {subjects.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.code} — {s.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Exam Type</span>
+                          <select
+                            value={editExamDraft.examType}
+                            onChange={(e) =>
+                              setEditExamDraft({
+                                ...editExamDraft,
+                                examType: e.target.value as ExamType,
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                          >
+                            <option value="MID_SEM">MID_SEM</option>
+                            <option value="END_SEM">END_SEM</option>
+                            <option value="PRACTICAL">PRACTICAL</option>
+                            <option value="QUIZ">QUIZ</option>
+                          </select>
+                        </label>
+                      </div>
+                      <label className="block space-y-1 text-xs font-medium text-slate-700">
+                        <span>Title</span>
+                        <input
+                          type="text"
+                          required
+                          maxLength={160}
+                          value={editExamDraft.title}
+                          onChange={(e) =>
+                            setEditExamDraft({ ...editExamDraft, title: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                        />
+                      </label>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Date</span>
+                          <input
+                            type="date"
+                            required
+                            value={editExamDraft.examDate}
+                            onChange={(e) =>
+                              setEditExamDraft({ ...editExamDraft, examDate: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm tabular-nums"
+                          />
+                        </label>
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Time</span>
+                          <input
+                            type="text"
+                            maxLength={20}
+                            value={editExamDraft.examTime}
+                            onChange={(e) =>
+                              setEditExamDraft({ ...editExamDraft, examTime: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                          />
+                        </label>
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Venue</span>
+                          <input
+                            type="text"
+                            maxLength={60}
+                            value={editExamDraft.venue}
+                            onChange={(e) =>
+                              setEditExamDraft({ ...editExamDraft, venue: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                          />
+                        </label>
+                      </div>
+                      <label className="block space-y-1 text-xs font-medium text-slate-700">
+                        <span>Syllabus Topics</span>
+                        <textarea
+                          rows={2}
+                          maxLength={1000}
+                          value={editExamDraft.syllabus}
+                          onChange={(e) =>
+                            setEditExamDraft({ ...editExamDraft, syllabus: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                        />
+                      </label>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingExamId(null);
+                            setEditExamDraft(null);
+                          }}
+                          className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={saving}
+                          className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                        >
+                          {saving ? 'Saving...' : 'Save Exam'}
+                        </button>
+                      </div>
+                    </form>
+                  );
+                }
                 return (
                   <div
                     key={ex.id}
@@ -2142,14 +3124,34 @@ export function CollegeHub({
                           {ex.examDate} · {ex.examTime ? formatTime12h(ex.examTime) : 'TBA'} · {ex.venue || 'TBA'}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-xs font-bold text-blue-600 tabular-nums">
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-xs font-bold text-blue-600 tabular-nums mr-1">
                           {daysLeft < 0
                             ? 'Past'
                             : daysLeft === 0
                             ? 'Today'
                             : `${daysLeft}d left`}
                         </span>
+                        <button
+                          type="button"
+                          aria-label="Edit exam"
+                          onClick={() => {
+                            setEditingExamId(ex.id);
+                            setEditExamDraft({
+                              subjectId: ex.subjectId,
+                              title: ex.title,
+                              examType: ex.examType,
+                              examDate: ex.examDate,
+                              examTime: ex.examTime,
+                              venue: ex.venue,
+                              syllabus: ex.syllabus,
+                              preparedPercent: ex.preparedPercent,
+                            });
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-blue-50 cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
                         <button
                           type="button"
                           aria-label="Delete exam"
@@ -2432,6 +3434,196 @@ export function CollegeHub({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {filteredNotes.map((item) => {
                 const busyFile = fileBusyId === item.id;
+                const isEditingNote = editingNoteId === item.id && editNoteDraft !== null;
+                if (isEditingNote && editNoteDraft) {
+                  return (
+                    <form
+                      key={item.id}
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setFormError(null);
+                        if (!isValidHttpUrl(editNoteDraft.resourceUrl)) {
+                          setFormError('Resource link must start with http:// or https://');
+                          return;
+                        }
+                        const chosen = subjects.find((s) => s.id === editNoteDraft.subjectId) ?? {
+                          id: item.subjectId,
+                          name: item.subjectName,
+                        };
+                        setSaving(true);
+                        try {
+                          await onUpdateNote(item.id, {
+                            subjectId: chosen.id,
+                            subjectName: chosen.name,
+                            title: editNoteDraft.title,
+                            content: editNoteDraft.content,
+                            resourceUrl: editNoteDraft.resourceUrl,
+                            materialType: editNoteDraft.materialType,
+                            file: editNoteDraft.file,
+                            removeAttachment: editNoteDraft.removeAttachment,
+                          });
+                          setEditingNoteId(null);
+                          setEditNoteDraft(null);
+                        } catch (err) {
+                          setFormError(
+                            err instanceof Error ? err.message : 'Unable to update note.'
+                          );
+                        } finally {
+                          setSaving(false);
+                        }
+                      }}
+                      className="bg-white border-2 border-blue-200 rounded-2xl p-5 space-y-3.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-blue-700">Editing Note</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingNoteId(null);
+                            setEditNoteDraft(null);
+                          }}
+                          className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Subject</span>
+                          <select
+                            value={editNoteDraft.subjectId}
+                            onChange={(e) =>
+                              setEditNoteDraft({ ...editNoteDraft, subjectId: e.target.value })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                          >
+                            {subjects.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.code} — {s.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="space-y-1 text-xs font-medium text-slate-700">
+                          <span>Material Type</span>
+                          <select
+                            value={editNoteDraft.materialType}
+                            onChange={(e) =>
+                              setEditNoteDraft({
+                                ...editNoteDraft,
+                                materialType: e.target.value as MaterialType,
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                          >
+                            <option value="NOTE">NOTE</option>
+                            <option value="SLIDES">SLIDES</option>
+                            <option value="PAPER">PAPER</option>
+                            <option value="LINK">LINK</option>
+                          </select>
+                        </label>
+                      </div>
+                      <label className="block space-y-1 text-xs font-medium text-slate-700">
+                        <span>Title</span>
+                        <input
+                          type="text"
+                          required
+                          maxLength={160}
+                          value={editNoteDraft.title}
+                          onChange={(e) =>
+                            setEditNoteDraft({ ...editNoteDraft, title: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                        />
+                      </label>
+                      <label className="block space-y-1 text-xs font-medium text-slate-700">
+                        <span>Key Notes</span>
+                        <textarea
+                          rows={3}
+                          maxLength={8000}
+                          value={editNoteDraft.content}
+                          onChange={(e) =>
+                            setEditNoteDraft({ ...editNoteDraft, content: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                        />
+                      </label>
+                      <label className="block space-y-1 text-xs font-medium text-slate-700">
+                        <span>Reference Link (optional)</span>
+                        <input
+                          type="url"
+                          maxLength={500}
+                          value={editNoteDraft.resourceUrl}
+                          onChange={(e) =>
+                            setEditNoteDraft({ ...editNoteDraft, resourceUrl: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                        />
+                      </label>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 font-semibold text-slate-800 cursor-pointer">
+                            <Paperclip className="w-3.5 h-3.5 text-blue-600" />
+                            <span>
+                              {editNoteDraft.file
+                                ? editNoteDraft.file.name
+                                : item.attachmentName && !editNoteDraft.removeAttachment
+                                ? `Replace (${item.attachmentName})`
+                                : 'Attach PDF / DOC'}
+                            </span>
+                            <input
+                              type="file"
+                              accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp"
+                              className="sr-only"
+                              onChange={(e) =>
+                                setEditNoteDraft({
+                                  ...editNoteDraft,
+                                  file: e.target.files?.[0] ?? null,
+                                  removeAttachment: false,
+                                })
+                              }
+                            />
+                          </label>
+                          {((item.attachmentId && !editNoteDraft.removeAttachment) ||
+                            editNoteDraft.file) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditNoteDraft({
+                                  ...editNoteDraft,
+                                  file: null,
+                                  removeAttachment: true,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg text-red-600 hover:bg-red-50 font-semibold cursor-pointer"
+                            >
+                              Remove File
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingNoteId(null);
+                              setEditNoteDraft(null);
+                            }}
+                            className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={saving}
+                            className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                          >
+                            {saving ? 'Saving...' : 'Save Material'}
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  );
+                }
                 return (
                   <div
                     key={item.id}
@@ -2442,14 +3634,35 @@ export function CollegeHub({
                         <div className="text-xs text-slate-500">
                           {item.subjectName} · {item.materialType}
                         </div>
-                        <button
-                          type="button"
-                          aria-label="Delete note"
-                          onClick={() => onDeleteNote(item.id)}
-                          className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            aria-label="Edit note"
+                            onClick={() => {
+                              setEditingNoteId(item.id);
+                              setEditNoteDraft({
+                                subjectId: item.subjectId,
+                                materialType: item.materialType,
+                                title: item.title,
+                                content: item.content,
+                                resourceUrl: item.resourceUrl,
+                                file: null,
+                                removeAttachment: false,
+                              });
+                            }}
+                            className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-blue-50 cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Delete note"
+                            onClick={() => onDeleteNote(item.id)}
+                            className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                       <h3 className="text-base font-semibold text-slate-900">{item.title}</h3>
                       {item.content && (
