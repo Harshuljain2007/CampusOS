@@ -18,6 +18,7 @@ import { ProgressView } from './components/ProgressView';
 import { SplashScreen } from './components/SplashScreen';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { useCampusData } from './hooks/useCampusData';
+import { getStudentAvatar } from './lib/avatars';
 import { CollegeSubTab, DEFAULT_CLASSES_START_DATE, NavSection } from './types/campus';
 
 const NAV_ITEMS: Array<{
@@ -115,10 +116,10 @@ function CampusOSWorkspace() {
             className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-slate-50 transition-colors text-left cursor-pointer"
           >
             <img
-              src="/src/assets/images/student_profile_avatar_1796715324408.jpg"
+              src={getStudentAvatar(campus.profile?.gender)}
               alt="Student avatar"
               referrerPolicy="no-referrer"
-              className="w-9 h-9 rounded-xl object-cover border border-slate-200 shrink-0"
+              className="w-9 h-9 rounded-xl object-cover border border-slate-200 shrink-0 bg-white"
             />
             <div className="min-w-0">
               <div className="text-xs font-semibold text-slate-900 truncate">
@@ -284,6 +285,7 @@ function CampusOSWorkspace() {
                   onPublishDefault={campus.publishDefaultForRecipient}
                   onApplySharedDefault={campus.applySharedDefault}
                   onUpdateProfile={campus.updateProfile}
+                  onUpdateGender={campus.updateStudentGender}
                   onCreateNotification={campus.createNotification}
                   onUpdateNotification={campus.updateNotification}
                   onMarkNotificationRead={campus.markNotificationRead}

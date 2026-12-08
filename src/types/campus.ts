@@ -9,6 +9,7 @@ export type ExamType = 'MID_SEM' | 'END_SEM' | 'PRACTICAL' | 'QUIZ';
 export type MaterialType = 'NOTE' | 'SLIDES' | 'PAPER' | 'LINK';
 export type MilestoneStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
 export type NotificationCategory = 'ATTENDANCE' | 'EXAM' | 'ASSIGNMENT' | 'SYSTEM';
+export type StudentGender = 'MALE' | 'FEMALE';
 
 export const FIELD_LIMITS = {
   ID_REGEX: /^[a-zA-Z0-9_-]+$/,
@@ -42,6 +43,7 @@ export interface StudentProfile {
   branch: string;
   semester: number;
   rollNumber: string;
+  gender?: StudentGender;
   targetAttendance: number;
   currentCgpa: number;
   notificationsEnabled: boolean;

@@ -1,12 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { Bell, Check, Download, LogOut, Pencil, Save, Share2, ShieldCheck, Trash2, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import {
+  femaleStudentAvatar,
+  formatStudentGender,
+  getStudentAvatar,
+  maleStudentAvatar,
+} from '../lib/avatars';
 import { getAttendancePercent } from '../lib/bunkCalculator';
 import {
   DEFAULT_CLASSES_START_DATE,
   NotificationCategory,
   SHARED_PRESET_CONFIG,
   SharedPresetInfo,
+  StudentGender,
   StudentNotification,
   StudentProfile,
   Subject,
@@ -29,6 +36,7 @@ interface ProfileViewProps {
     branch: string;
     semester: number;
     rollNumber: string;
+    gender?: StudentGender;
     targetAttendance: number;
     currentCgpa: number;
     classesStartDate?: string;
@@ -36,6 +44,7 @@ interface ProfileViewProps {
     examAlertsEnabled: boolean;
     attendanceAlertsEnabled: boolean;
   }) => Promise<void>;
+  onUpdateGender: (gender: StudentGender) => Promise<void>;
   onCreateNotification: (input: {
     title: string;
     message: string;
@@ -66,6 +75,7 @@ export function ProfileView({
   onPublishDefault,
   onApplySharedDefault,
   onUpdateProfile,
+  onUpdateGender,
   onCreateNotification,
   onUpdateNotification,
   onMarkNotificationRead,
@@ -76,6 +86,9 @@ export function ProfileView({
   const [branch, setBranch] = useState(profile?.branch ?? 'B.Tech AI & Data Science');
   const [semester, setSemester] = useState(profile?.semester ?? 5);
   const [rollNumber, setRollNumber] = useState(profile?.rollNumber ?? '');
+  const [gender, setGender] = useState<StudentGender>(
+    profile?.gender === 'FEMALE' ? 'FEMALE' : 'MALE'
+  );
   const [targetAttendance, setTargetAttendance] = useState(profile?.targetAttendance ?? 75);
   const [currentCgpa, setCurrentCgpa] = useState(profile?.currentCgpa ?? 8.5);
   const [classesStartDate, setClassesStartDate] = useState(
@@ -92,6 +105,7 @@ export function ProfileView({
   );
 
   const [saving, setSaving] = useState(false);
+  const [savingGender, setSavingGender] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [presetNotice, setPresetNotice] = useState<string | null>(null);
@@ -111,6 +125,7 @@ export function ProfileView({
     setBranch(profile.branch);
     setSemester(profile.semester);
     setRollNumber(profile.rollNumber);
+    setGender(profile.gender === 'FEMALE' ? 'FEMALE' : 'MALE');
     setTargetAttendance(profile.targetAttendance);
     setCurrentCgpa(profile.currentCgpa);
     setClassesStartDate(profile.classesStartDate || DEFAULT_CLASSES_START_DATE);
@@ -118,6 +133,22 @@ export function ProfileView({
     setExamAlertsEnabled(profile.examAlertsEnabled);
     setAttendanceAlertsEnabled(profile.attendanceAlertsEnabled);
   }, [profile]);
+
+  const handleSelectGender = async (nextGender: StudentGender) => {
+    if (nextGender === gender && profile?.gender === nextGender) return;
+    setError(null);
+    setSavedNotice(null);
+    setGender(nextGender);
+    setSavingGender(true);
+    try {
+      await onUpdateGender(nextGender);
+      setSavedNotice(`Profile set to ${formatStudentGender(nextGender)}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update gender.');
+    } finally {
+      setSavingGender(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,6 +161,7 @@ export function ProfileView({
         branch,
         semester,
         rollNumber,
+        gender,
         targetAttendance,
         currentCgpa,
         classesStartDate,
@@ -231,15 +263,20 @@ export function ProfileView({
         >
           <div className="flex items-center gap-4 pb-5 border-b border-slate-100">
             <img
-              src="/src/assets/images/student_profile_avatar_1796715324408.jpg"
+              src={getStudentAvatar(gender)}
               alt={displayName || 'Student avatar'}
               referrerPolicy="no-referrer"
-              className="w-16 h-16 rounded-2xl object-cover border border-slate-200 shrink-0"
+              className="w-16 h-16 rounded-2xl object-cover border border-slate-200 shrink-0 bg-white"
             />
             <div className="min-w-0">
-              <h2 className="text-base font-bold text-slate-900 truncate">
-                {profile?.displayName || 'Student'}
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-bold text-slate-900 truncate">
+                  {profile?.displayName || 'Student'}
+                </h2>
+                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[11px] font-semibold text-slate-700 shrink-0">
+                  {formatStudentGender(gender)}
+                </span>
+              </div>
               <p className="text-xs text-slate-500 truncate">{profile?.email}</p>
               <div className="flex items-center gap-1.5 text-xs text-emerald-700 font-medium mt-1">
                 <ShieldCheck className="w-3.5 h-3.5" />
@@ -258,6 +295,49 @@ export function ProfileView({
               {savedNotice}
             </div>
           )}
+
+          <div className="space-y-1.5">
+            <span className="block text-xs font-medium text-slate-700">Gender &amp; Avatar</span>
+            <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Select gender">
+              {(
+                [
+                  { value: 'MALE' as const, label: 'Male', avatar: maleStudentAvatar },
+                  { value: 'FEMALE' as const, label: 'Female', avatar: femaleStudentAvatar },
+                ] as const
+              ).map((option) => {
+                const selected = gender === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={savingGender}
+                    onClick={() => handleSelectGender(option.value)}
+                    className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border text-left transition-colors cursor-pointer disabled:opacity-60 ${
+                      selected
+                        ? 'border-blue-600 bg-blue-50/70 text-slate-900'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={option.avatar}
+                        alt={`${option.label} avatar`}
+                        className="w-8 h-8 rounded-lg object-cover border border-slate-200 bg-white shrink-0"
+                      />
+                      <span className="text-sm font-semibold">{option.label}</span>
+                    </div>
+                    {selected && (
+                      <span className="w-5 h-5 rounded-md bg-blue-600 text-white flex items-center justify-center shrink-0">
+                        <Check className="w-3.5 h-3.5" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="space-y-1 text-xs font-medium text-slate-700">

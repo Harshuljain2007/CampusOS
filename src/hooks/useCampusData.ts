@@ -56,6 +56,7 @@ import {
   SHARED_PRESET_CONFIG,
   SharedPresetInfo,
   SlotType,
+  StudentGender,
   StudentNotification,
   StudentProfile,
   StudyMaterial,
@@ -349,6 +350,7 @@ export function useCampusData() {
       branch: string;
       semester: number;
       rollNumber: string;
+      gender?: StudentGender;
       targetAttendance: number;
       currentCgpa: number;
       classesStartDate?: string;
@@ -362,6 +364,10 @@ export function useCampusData() {
       if (!cleanName || !cleanBranch) {
         throw new Error('Display name and branch are required.');
       }
+      const resolvedGender: StudentGender =
+        patch.gender === 'FEMALE' || (patch.gender == null && profile?.gender === 'FEMALE')
+          ? 'FEMALE'
+          : 'MALE';
       const startDate =
         patch.classesStartDate && FIELD_LIMITS.DATE_REGEX.test(patch.classesStartDate)
           ? patch.classesStartDate
@@ -373,6 +379,7 @@ export function useCampusData() {
           branch: cleanBranch,
           semester: Math.min(8, Math.max(1, Math.round(patch.semester))),
           rollNumber: patch.rollNumber.trim().slice(0, FIELD_LIMITS.ROLL_MAX),
+          gender: resolvedGender,
           targetAttendance: Math.min(100, Math.max(50, Number(patch.targetAttendance) || 75)),
           currentCgpa: Math.min(10, Math.max(0, Number(patch.currentCgpa) || 0)),
           classesStartDate: startDate,
@@ -385,7 +392,24 @@ export function useCampusData() {
         handleFirestoreError(err, OperationType.UPDATE, path);
       }
     },
-    [uid, profile?.classesStartDate]
+    [uid, profile?.classesStartDate, profile?.gender]
+  );
+
+  const updateStudentGender = useCallback(
+    async (gender: StudentGender) => {
+      if (!uid) return;
+      const resolvedGender: StudentGender = gender === 'FEMALE' ? 'FEMALE' : 'MALE';
+      const path = `students/${uid}`;
+      try {
+        await updateDoc(doc(db, 'students', uid), {
+          gender: resolvedGender,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid]
   );
 
   const addSubject = useCallback(
@@ -1592,6 +1616,7 @@ export function useCampusData() {
     publishDefaultForRecipient,
     applySharedDefault,
     updateProfile,
+    updateStudentGender,
     addSubject,
     markSubjectAttendance,
     updateSubjectDetails,

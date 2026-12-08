@@ -37,6 +37,7 @@ export async function ensureStudentProfile(user: User): Promise<StudentProfile> 
       branch: 'B.Tech AI & Data Science',
       semester: 5,
       rollNumber: 'AIDS-2024-042',
+      gender: 'MALE' as const,
       targetAttendance: 75,
       currentCgpa: 8.64,
       notificationsEnabled: true,

@@ -31,6 +31,10 @@
           "type": "string",
           "maxLength": 40
         },
+        "gender": {
+          "type": "string",
+          "enum": ["MALE", "FEMALE"]
+        },
         "targetAttendance": {
           "type": "number"
         },

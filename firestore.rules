@@ -41,7 +41,7 @@ service cloud.firestore {
         'createdAt', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
-        'uid', 'displayName', 'email', 'branch', 'semester', 'rollNumber',
+        'uid', 'displayName', 'email', 'branch', 'semester', 'rollNumber', 'gender',
         'targetAttendance', 'currentCgpa', 'notificationsEnabled',
         'examAlertsEnabled', 'attendanceAlertsEnabled', 'seededDemo',
         'classesStartDate', 'createdAt', 'updatedAt'
@@ -52,6 +52,7 @@ service cloud.firestore {
       data.branch is string && data.branch.size() >= 1 && data.branch.size() <= 80 &&
       data.semester is int && data.semester >= 1 && data.semester <= 8 &&
       data.rollNumber is string && data.rollNumber.size() <= 40 &&
+      (!('gender' in data) || data.gender in ['MALE', 'FEMALE']) &&
       (data.targetAttendance is int || data.targetAttendance is float) &&
       data.targetAttendance >= 50 && data.targetAttendance <= 100 &&
       (data.currentCgpa is int || data.currentCgpa is float) &&
@@ -403,10 +404,11 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         (
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'displayName', 'branch', 'semester', 'rollNumber',
+            'displayName', 'branch', 'semester', 'rollNumber', 'gender',
             'targetAttendance', 'currentCgpa', 'notificationsEnabled',
             'examAlertsEnabled', 'attendanceAlertsEnabled', 'classesStartDate', 'updatedAt'
           ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['gender', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly([
             'branch', 'semester', 'targetAttendance', 'classesStartDate', 'seededDemo', 'updatedAt'
           ]) ||
