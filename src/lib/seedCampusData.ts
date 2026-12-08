@@ -3,13 +3,24 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { DEFAULT_CLASSES_START_DATE, StudentProfile } from '../types/campus';
+import {
+  DEFAULT_CLASSES_START_DATE,
+  FIELD_LIMITS,
+  SHARED_PRESET_CONFIG,
+  SharedPresetInfo,
+  StudentProfile,
+  Subject,
+  TimetableSlot,
+} from '../types/campus';
 
 export async function ensureStudentProfile(user: User): Promise<StudentProfile> {
   const ref = doc(db, 'students', user.uid);
@@ -344,6 +355,338 @@ export async function seedBTechStarterWorkspace(uid: string): Promise<void> {
       seededDemo: true,
       updatedAt: serverTimestamp(),
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `students/${uid}`);
+  }
+}
+
+export async function fetchSharedPresetInfo(): Promise<SharedPresetInfo | null> {
+  const path = `sharedPresets/${SHARED_PRESET_CONFIG.PRESET_ID}`;
+  try {
+    const snap = await getDoc(doc(db, 'sharedPresets', SHARED_PRESET_CONFIG.PRESET_ID));
+    if (!snap.exists()) return null;
+    return {
+      id: snap.id,
+      ...(snap.data() as Omit<SharedPresetInfo, 'id'>),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function publishSharedDefaultPreset(
+  user: User,
+  profile: StudentProfile | null,
+  subjects: Subject[],
+  timetable: TimetableSlot[]
+): Promise<SharedPresetInfo> {
+  const email = user.email?.toLowerCase() ?? '';
+  if (email !== SHARED_PRESET_CONFIG.PUBLISHER_EMAIL) {
+    throw new Error(`Only ${SHARED_PRESET_CONFIG.PUBLISHER_EMAIL} can publish this default preset.`);
+  }
+  if (subjects.length === 0) {
+    throw new Error('Add at least one course before publishing as default.');
+  }
+
+  const presetId = SHARED_PRESET_CONFIG.PRESET_ID;
+  const presetRef = doc(db, 'sharedPresets', presetId);
+  const validSubjects = subjects.slice(0, 30);
+  const validSlots = timetable
+    .filter(
+      (slot) =>
+        ['MON', 'TUE', 'WED', 'THU', 'FRI'].includes(slot.dayOfWeek) &&
+        FIELD_LIMITS.TIME_REGEX.test(slot.startTime) &&
+        FIELD_LIMITS.TIME_REGEX.test(slot.endTime)
+    )
+    .slice(0, 60);
+
+  const classesStartDate =
+    profile?.classesStartDate && FIELD_LIMITS.DATE_REGEX.test(profile.classesStartDate)
+      ? profile.classesStartDate
+      : DEFAULT_CLASSES_START_DATE;
+  const branch = (profile?.branch || 'B.Tech AI & Data Science').trim().slice(0, FIELD_LIMITS.BRANCH_MAX);
+  const semester = Math.min(8, Math.max(1, Math.round(profile?.semester ?? 5)));
+  const targetAttendance = Math.min(100, Math.max(50, Number(profile?.targetAttendance ?? 75)));
+
+  try {
+    const existingPresetSnap = await getDoc(presetRef);
+    if (!existingPresetSnap.exists()) {
+      await setDoc(presetRef, {
+        publisherUid: user.uid,
+        publisherEmail: SHARED_PRESET_CONFIG.PUBLISHER_EMAIL,
+        targetEmail: SHARED_PRESET_CONFIG.RECIPIENT_EMAIL,
+        classesStartDate,
+        branch,
+        semester,
+        targetAttendance,
+        subjectCount: validSubjects.length,
+        slotCount: validSlots.length,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(presetRef, {
+        classesStartDate,
+        branch,
+        semester,
+        targetAttendance,
+        subjectCount: validSubjects.length,
+        slotCount: validSlots.length,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    const [existingSubsSnap, existingSlotsSnap] = await Promise.all([
+      getDocs(
+        query(
+          collection(db, 'sharedPresets', presetId, 'subjects'),
+          where('publisherEmail', '==', SHARED_PRESET_CONFIG.PUBLISHER_EMAIL),
+          where('targetEmail', '==', SHARED_PRESET_CONFIG.RECIPIENT_EMAIL)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'sharedPresets', presetId, 'timetable'),
+          where('publisherEmail', '==', SHARED_PRESET_CONFIG.PUBLISHER_EMAIL),
+          where('targetEmail', '==', SHARED_PRESET_CONFIG.RECIPIENT_EMAIL)
+        )
+      ),
+    ]);
+
+    const existingSubIds = new Set(existingSubsSnap.docs.map((d) => d.id));
+    const existingSlotIds = new Set(existingSlotsSnap.docs.map((d) => d.id));
+    const nextSubIds = new Set(validSubjects.map((s) => s.id));
+    const nextSlotIds = new Set(validSlots.map((s) => s.id));
+
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+
+    for (const docSnap of existingSubsSnap.docs) {
+      if (!nextSubIds.has(docSnap.id)) {
+        batch.delete(docSnap.ref);
+      }
+    }
+
+    for (const docSnap of existingSlotsSnap.docs) {
+      if (!nextSlotIds.has(docSnap.id)) {
+        batch.delete(docSnap.ref);
+      }
+    }
+
+    for (const s of validSubjects) {
+      const ref = doc(db, 'sharedPresets', presetId, 'subjects', s.id);
+      const payload = {
+        code: s.code.trim().toUpperCase().slice(0, FIELD_LIMITS.SUBJECT_CODE_MAX),
+        name: s.name.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+        faculty: s.faculty.trim().slice(0, FIELD_LIMITS.FACULTY_MAX),
+        credits: Math.min(6, Math.max(1, Number(s.credits) || 3)),
+        targetPercentage: Math.min(100, Math.max(50, Number(s.targetPercentage) || 75)),
+        colorHex: FIELD_LIMITS.HEX_REGEX.test(s.colorHex) ? s.colorHex : '#2563EB',
+        gradePoint: Math.min(10, Math.max(0, Number(s.gradePoint) || 8.5)),
+        updatedAt: now,
+      };
+      if (existingSubIds.has(s.id)) {
+        batch.update(ref, payload);
+      } else {
+        batch.set(ref, {
+          publisherUid: user.uid,
+          publisherEmail: SHARED_PRESET_CONFIG.PUBLISHER_EMAIL,
+          targetEmail: SHARED_PRESET_CONFIG.RECIPIENT_EMAIL,
+          ...payload,
+          createdAt: now,
+        });
+      }
+    }
+
+    for (const slot of validSlots) {
+      const ref = doc(db, 'sharedPresets', presetId, 'timetable', slot.id);
+      const payload = {
+        subjectId: slot.subjectId,
+        subjectName: slot.subjectName.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+        subjectCode: slot.subjectCode.trim().slice(0, FIELD_LIMITS.SUBJECT_CODE_MAX),
+        dayOfWeek: slot.dayOfWeek,
+        startTime: slot.startTime,
+        endTime: slot.endTime,
+        room: slot.room.trim().slice(0, FIELD_LIMITS.ROOM_MAX),
+        slotType: slot.slotType,
+        updatedAt: now,
+      };
+      if (existingSlotIds.has(slot.id)) {
+        batch.update(ref, payload);
+      } else {
+        batch.set(ref, {
+          publisherUid: user.uid,
+          publisherEmail: SHARED_PRESET_CONFIG.PUBLISHER_EMAIL,
+          targetEmail: SHARED_PRESET_CONFIG.RECIPIENT_EMAIL,
+          ...payload,
+          createdAt: now,
+        });
+      }
+    }
+
+    await batch.commit();
+
+    const updatedSnap = await getDoc(presetRef);
+    return {
+      id: updatedSnap.id,
+      ...(updatedSnap.data() as Omit<SharedPresetInfo, 'id'>),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `sharedPresets/${presetId}`);
+  }
+}
+
+export async function applySharedDefaultPreset(
+  uid: string,
+  userEmail: string | null | undefined
+): Promise<{
+  applied: boolean;
+  addedSubjects: number;
+  addedSlots: number;
+}> {
+  if ((userEmail?.toLowerCase() ?? '') !== SHARED_PRESET_CONFIG.RECIPIENT_EMAIL) {
+    return { applied: false, addedSubjects: 0, addedSlots: 0 };
+  }
+
+  const presetId = SHARED_PRESET_CONFIG.PRESET_ID;
+  const presetRef = doc(db, 'sharedPresets', presetId);
+
+  try {
+    const presetSnap = await getDoc(presetRef);
+    if (!presetSnap.exists()) {
+      return { applied: false, addedSubjects: 0, addedSlots: 0 };
+    }
+    const presetData = presetSnap.data() as Omit<SharedPresetInfo, 'id'>;
+
+    const [presetSubsSnap, presetSlotsSnap, studentSubsSnap, studentSlotsSnap] = await Promise.all([
+      getDocs(
+        query(
+          collection(db, 'sharedPresets', presetId, 'subjects'),
+          where('publisherEmail', '==', SHARED_PRESET_CONFIG.PUBLISHER_EMAIL),
+          where('targetEmail', '==', SHARED_PRESET_CONFIG.RECIPIENT_EMAIL)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'sharedPresets', presetId, 'timetable'),
+          where('publisherEmail', '==', SHARED_PRESET_CONFIG.PUBLISHER_EMAIL),
+          where('targetEmail', '==', SHARED_PRESET_CONFIG.RECIPIENT_EMAIL)
+        )
+      ),
+      getDocs(query(collection(db, 'students', uid, 'subjects'), where('ownerId', '==', uid))),
+      getDocs(query(collection(db, 'students', uid, 'timetable'), where('ownerId', '==', uid))),
+    ]);
+
+    if (presetSubsSnap.empty && presetSlotsSnap.empty) {
+      return { applied: false, addedSubjects: 0, addedSlots: 0 };
+    }
+
+    const existingSubsById = new Map<string, Subject>();
+    const existingSubsByCode = new Map<string, Subject>();
+    for (const d of studentSubsSnap.docs) {
+      const sub = { id: d.id, ...(d.data() as Omit<Subject, 'id'>) };
+      existingSubsById.set(sub.id, sub);
+      existingSubsByCode.set(sub.code.trim().toUpperCase(), sub);
+    }
+
+    const existingSlotIds = new Set(studentSlotsSnap.docs.map((d) => d.id));
+    const existingSlotSignatures = new Set(
+      studentSlotsSnap.docs.map((d) => {
+        const s = d.data() as Omit<TimetableSlot, 'id'>;
+        return `${s.dayOfWeek}|${s.startTime}|${s.endTime}|${s.subjectCode.trim().toUpperCase()}`;
+      })
+    );
+
+    const subjectIdMap = new Map<string, string>();
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+    let addedSubjects = 0;
+    let addedSlots = 0;
+
+    for (const d of presetSubsSnap.docs) {
+      const data = d.data() as {
+        code: string;
+        name: string;
+        faculty: string;
+        credits: number;
+        targetPercentage: number;
+        colorHex: string;
+        gradePoint: number;
+      };
+      const normCode = data.code.trim().toUpperCase();
+      const matched = existingSubsById.get(d.id) ?? existingSubsByCode.get(normCode);
+      if (matched) {
+        subjectIdMap.set(d.id, matched.id);
+        continue;
+      }
+
+      const targetRef = doc(db, 'students', uid, 'subjects', d.id);
+      subjectIdMap.set(d.id, d.id);
+      batch.set(targetRef, {
+        ownerId: uid,
+        code: normCode.slice(0, FIELD_LIMITS.SUBJECT_CODE_MAX),
+        name: data.name.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+        faculty: data.faculty.trim().slice(0, FIELD_LIMITS.FACULTY_MAX),
+        credits: Math.min(6, Math.max(1, Number(data.credits) || 3)),
+        attendedClasses: 0,
+        totalClasses: 0,
+        targetPercentage: Math.min(100, Math.max(50, Number(data.targetPercentage) || 75)),
+        colorHex: FIELD_LIMITS.HEX_REGEX.test(data.colorHex) ? data.colorHex : '#2563EB',
+        gradePoint: Math.min(10, Math.max(0, Number(data.gradePoint) || 8.5)),
+        createdAt: now,
+        updatedAt: now,
+      });
+      addedSubjects += 1;
+    }
+
+    for (const d of presetSlotsSnap.docs) {
+      const data = d.data() as {
+        subjectId: string;
+        subjectName: string;
+        subjectCode: string;
+        dayOfWeek: TimetableSlot['dayOfWeek'];
+        startTime: string;
+        endTime: string;
+        room: string;
+        slotType: TimetableSlot['slotType'];
+      };
+      const sig = `${data.dayOfWeek}|${data.startTime}|${data.endTime}|${data.subjectCode.trim().toUpperCase()}`;
+      if (existingSlotIds.has(d.id) || existingSlotSignatures.has(sig)) {
+        continue;
+      }
+
+      const mappedSubjectId = subjectIdMap.get(data.subjectId) ?? data.subjectId;
+      const targetRef = doc(db, 'students', uid, 'timetable', d.id);
+      batch.set(targetRef, {
+        ownerId: uid,
+        subjectId: mappedSubjectId,
+        subjectName: data.subjectName.trim().slice(0, FIELD_LIMITS.SUBJECT_NAME_MAX),
+        subjectCode: data.subjectCode.trim().slice(0, FIELD_LIMITS.SUBJECT_CODE_MAX),
+        dayOfWeek: data.dayOfWeek,
+        startTime: data.startTime,
+        endTime: data.endTime,
+        room: data.room.trim().slice(0, FIELD_LIMITS.ROOM_MAX),
+        slotType: data.slotType,
+        createdAt: now,
+        updatedAt: now,
+      });
+      addedSlots += 1;
+    }
+
+    if (addedSubjects > 0 || addedSlots > 0) {
+      await batch.commit();
+    }
+
+    await updateDoc(doc(db, 'students', uid), {
+      branch: presetData.branch || 'B.Tech AI & Data Science',
+      semester: presetData.semester || 5,
+      targetAttendance: presetData.targetAttendance || 75,
+      classesStartDate: presetData.classesStartDate || DEFAULT_CLASSES_START_DATE,
+      seededDemo: true,
+      updatedAt: serverTimestamp(),
+    });
+
+    return { applied: true, addedSubjects, addedSlots };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `students/${uid}`);
   }

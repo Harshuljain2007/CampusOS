@@ -27,8 +27,11 @@ try {
   console.error('Failed to load firebase-applet-config.json:', err);
 }
 
+const serverGeminiKey =
+  process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.API_KEY;
+
 const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
+  apiKey: serverGeminiKey,
   httpOptions: {
     headers: {
       'User-Agent': 'aistudio-build',
@@ -86,7 +89,7 @@ app.post('/api/ai/tutor', async (req, res) => {
     return;
   }
 
-  if (!process.env.GEMINI_API_KEY) {
+  if (!serverGeminiKey) {
     res.status(503).json({ error: 'Gemini API key is not configured on the server.' });
     return;
   }
@@ -184,7 +187,7 @@ app.post('/api/ai/study-plan', async (req, res) => {
     return;
   }
 
-  if (!process.env.GEMINI_API_KEY) {
+  if (!serverGeminiKey) {
     res.status(503).json({ error: 'Gemini API key is not configured on the server.' });
     return;
   }

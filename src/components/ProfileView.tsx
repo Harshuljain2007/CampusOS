@@ -1,19 +1,29 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Check, LogOut, Save, ShieldCheck, Trash2 } from 'lucide-react';
+import { Bell, Check, Download, LogOut, Save, Share2, ShieldCheck, Trash2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { getAttendancePercent } from '../lib/bunkCalculator';
 import {
   DEFAULT_CLASSES_START_DATE,
   NotificationCategory,
+  SHARED_PRESET_CONFIG,
+  SharedPresetInfo,
   StudentNotification,
   StudentProfile,
   Subject,
+  TimetableSlot,
 } from '../types/campus';
 
 interface ProfileViewProps {
   profile: StudentProfile | null;
   subjects: Subject[];
+  timetable: TimetableSlot[];
   notifications: StudentNotification[];
+  isPresetPublisher: boolean;
+  isPresetRecipient: boolean;
+  sharedPresetInfo: SharedPresetInfo | null;
+  presetBusy: boolean;
+  onPublishDefault: () => Promise<SharedPresetInfo | null>;
+  onApplySharedDefault: () => Promise<{ applied: boolean; addedSubjects: number; addedSlots: number }>;
   onUpdateProfile: (patch: {
     displayName: string;
     branch: string;
@@ -38,7 +48,14 @@ interface ProfileViewProps {
 export function ProfileView({
   profile,
   subjects,
+  timetable,
   notifications,
+  isPresetPublisher,
+  isPresetRecipient,
+  sharedPresetInfo,
+  presetBusy,
+  onPublishDefault,
+  onApplySharedDefault,
   onUpdateProfile,
   onCreateNotification,
   onMarkNotificationRead,
@@ -67,6 +84,8 @@ export function ProfileView({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [presetNotice, setPresetNotice] = useState<string | null>(null);
+  const [presetError, setPresetError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!profile) return;
@@ -125,6 +144,42 @@ export function ProfileView({
         message: `Below target in: ${names}. Check Bunk Calculator for recovery sessions.`,
         category: 'ATTENDANCE',
       });
+    }
+  };
+
+  const handlePublishPreset = async () => {
+    setPresetError(null);
+    setPresetNotice(null);
+    try {
+      const updated = await onPublishDefault();
+      if (updated) {
+        setPresetNotice(
+          `Published ${updated.subjectCount} courses and ${updated.slotCount} classes as default for ${SHARED_PRESET_CONFIG.RECIPIENT_EMAIL}.`
+        );
+      }
+    } catch (err) {
+      setPresetError(err instanceof Error ? err.message : 'Unable to publish default courses.');
+    }
+  };
+
+  const handleApplySharedPreset = async () => {
+    setPresetError(null);
+    setPresetNotice(null);
+    try {
+      const res = await onApplySharedDefault();
+      if (!res.applied) {
+        setPresetError(
+          `No shared preset found yet. Ask ${SHARED_PRESET_CONFIG.PUBLISHER_EMAIL} to click Publish as Default first.`
+        );
+      } else if (res.addedSubjects === 0 && res.addedSlots === 0) {
+        setPresetNotice('All shared default courses and classes are already in your workspace.');
+      } else {
+        setPresetNotice(
+          `Added ${res.addedSubjects} courses and ${res.addedSlots} classes from ${SHARED_PRESET_CONFIG.PUBLISHER_EMAIL}.`
+        );
+      }
+    } catch (err) {
+      setPresetError(err instanceof Error ? err.message : 'Unable to sync shared default.');
     }
   };
 
@@ -321,70 +376,153 @@ export function ProfileView({
           </div>
         </form>
 
-        {/* Notifications Center */}
-        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Bell className="w-4 h-4 text-blue-600" />
-              <h2 className="text-base font-semibold text-slate-900">Notifications</h2>
-            </div>
-            <button
-              type="button"
-              onClick={handleRunSmartCheck}
-              className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-semibold cursor-pointer"
-            >
-              Run Attendance Check
-            </button>
-          </div>
+        {/* Right Column: Shared Default Sync + Notifications Center */}
+        <div className="lg:col-span-5 space-y-6">
+          {(isPresetPublisher || isPresetRecipient) && (
+            <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    {isPresetPublisher ? (
+                      <Share2 className="w-4 h-4 text-blue-600" />
+                    ) : (
+                      <Download className="w-4 h-4 text-blue-600" />
+                    )}
+                    <h2 className="text-base font-semibold text-slate-900">
+                      {isPresetPublisher
+                        ? 'Share Courses & Classes as Default'
+                        : 'Shared Default Courses & Classes'}
+                    </h2>
+                  </div>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    {isPresetPublisher
+                      ? `Sets your ${subjects.length} courses and ${timetable.length} Mon–Fri timetable slots as the default template for ${SHARED_PRESET_CONFIG.RECIPIENT_EMAIL} (with attendance reset to 0/0).`
+                      : `Synced default course list and Mon–Fri classes from ${SHARED_PRESET_CONFIG.PUBLISHER_EMAIL}.`}
+                  </p>
+                </div>
+              </div>
 
-          {notifications.length === 0 ? (
-            <p className="text-sm text-slate-500 py-8 text-center">
-              No active notifications.
-            </p>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {notifications.map((n) => (
-                <div key={n.id} className="py-3.5 first:pt-1 last:pb-0 space-y-1.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[11px] font-semibold text-blue-600">
-                        {n.category} · {n.isRead ? 'Read' : 'Unread'}
+              {sharedPresetInfo && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+                  <div className="font-semibold text-slate-900">
+                    Synced Template: {sharedPresetInfo.subjectCount} courses · {sharedPresetInfo.slotCount} classes
+                  </div>
+                  <div className="text-slate-500">
+                    {sharedPresetInfo.branch} · Sem {sharedPresetInfo.semester} · Starts {sharedPresetInfo.classesStartDate}
+                  </div>
+                </div>
+              )}
+
+              {presetError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                  {presetError}
+                </div>
+              )}
+              {presetNotice && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
+                  {presetNotice}
+                </div>
+              )}
+
+              {isPresetPublisher ? (
+                <button
+                  type="button"
+                  disabled={presetBusy || subjects.length === 0}
+                  onClick={handlePublishPreset}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>
+                    {presetBusy
+                      ? 'Publishing Default...'
+                      : `Publish as Default for ${SHARED_PRESET_CONFIG.RECIPIENT_EMAIL}`}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={presetBusy || !sharedPresetInfo}
+                  onClick={handleApplySharedPreset}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>
+                    {presetBusy
+                      ? 'Syncing Courses...'
+                      : sharedPresetInfo
+                      ? 'Sync Default Courses & Classes'
+                      : `Waiting for ${SHARED_PRESET_CONFIG.PUBLISHER_EMAIL} to Publish`}
+                  </span>
+                </button>
+              )}
+            </section>
+          )}
+
+          {/* Notifications Center */}
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Bell className="w-4 h-4 text-blue-600" />
+                <h2 className="text-base font-semibold text-slate-900">Notifications</h2>
+              </div>
+              <button
+                type="button"
+                onClick={handleRunSmartCheck}
+                className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-semibold cursor-pointer"
+              >
+                Run Attendance Check
+              </button>
+            </div>
+
+            {notifications.length === 0 ? (
+              <p className="text-sm text-slate-500 py-8 text-center">
+                No active notifications.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {notifications.map((n) => (
+                  <div key={n.id} className="py-3.5 first:pt-1 last:pb-0 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold text-blue-600">
+                          {n.category} · {n.isRead ? 'Read' : 'Unread'}
+                        </div>
+                        <p
+                          className={`text-sm font-semibold ${
+                            n.isRead ? 'text-slate-500' : 'text-slate-900'
+                          }`}
+                        >
+                          {n.title}
+                        </p>
                       </div>
-                      <p
-                        className={`text-sm font-semibold ${
-                          n.isRead ? 'text-slate-500' : 'text-slate-900'
-                        }`}
-                      >
-                        {n.title}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {!n.isRead && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        {!n.isRead && (
+                          <button
+                            type="button"
+                            aria-label="Mark as read"
+                            onClick={() => onMarkNotificationRead(n.id, true)}
+                            className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg cursor-pointer"
+                          >
+                            <Check className="w-4 h-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
-                          aria-label="Mark as read"
-                          onClick={() => onMarkNotificationRead(n.id, true)}
-                          className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg cursor-pointer"
+                          aria-label="Delete notification"
+                          onClick={() => onDeleteNotification(n.id)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
                         >
-                          <Check className="w-4 h-4" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        aria-label="Delete notification"
-                        onClick={() => onDeleteNotification(n.id)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      </div>
                     </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">{n.message}</p>
                   </div>
-                  <p className="text-xs text-slate-600 leading-relaxed">{n.message}</p>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       </div>
     </div>
   );

@@ -84,6 +84,8 @@ export interface TimetableSlot {
   updatedAt?: unknown;
 }
 
+export type AttachmentStorageMode = 'SYNCED' | 'LOCAL';
+
 export interface Assignment {
   id: string;
   ownerId: string;
@@ -94,6 +96,11 @@ export interface Assignment {
   dueDate: string;
   priority: PriorityLevel;
   status: AssignmentStatus;
+  attachmentId?: string;
+  attachmentName?: string;
+  attachmentMimeType?: string;
+  attachmentSize?: number;
+  attachmentStorage?: AttachmentStorageMode;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -123,6 +130,11 @@ export interface StudyMaterial {
   content: string;
   resourceUrl: string;
   materialType: MaterialType;
+  attachmentId?: string;
+  attachmentName?: string;
+  attachmentMimeType?: string;
+  attachmentSize?: number;
+  attachmentStorage?: AttachmentStorageMode;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -182,3 +194,25 @@ export interface Holiday {
   reason: string;
   createdAt?: unknown;
 }
+
+export const SHARED_PRESET_CONFIG = {
+  PRESET_ID: 'hunnypamani46_default',
+  PUBLISHER_EMAIL: 'harshuljain923@gmail.com',
+  RECIPIENT_EMAIL: 'hunnypamani46@gmail.com',
+} as const;
+
+export interface SharedPresetInfo {
+  id: string;
+  publisherUid: string;
+  publisherEmail: string;
+  targetEmail: string;
+  classesStartDate: string;
+  branch: string;
+  semester: number;
+  targetAttendance: number;
+  subjectCount: number;
+  slotCount: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+

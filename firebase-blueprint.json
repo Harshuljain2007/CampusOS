@@ -261,6 +261,28 @@
           "type": "string",
           "enum": ["PENDING", "IN_PROGRESS", "COMPLETED"]
         },
+        "attachmentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "attachmentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "attachmentMimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "attachmentSize": {
+          "type": "integer"
+        },
+        "attachmentStorage": {
+          "type": "string",
+          "enum": ["SYNCED", "LOCAL"]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -392,6 +414,28 @@
         "materialType": {
           "type": "string",
           "enum": ["NOTE", "SLIDES", "PAPER", "LINK"]
+        },
+        "attachmentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "attachmentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "attachmentMimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "attachmentSize": {
+          "type": "integer"
+        },
+        "attachmentStorage": {
+          "type": "string",
+          "enum": ["SYNCED", "LOCAL"]
         },
         "createdAt": {
           "type": "string",
@@ -641,6 +685,261 @@
         "reason",
         "createdAt"
       ]
+    },
+    "SharedPreset": {
+      "title": "SharedPreset",
+      "description": "Default courses and weekly timetable metadata shared from harshuljain923@gmail.com for hunnypamani46@gmail.com.",
+      "type": "object",
+      "properties": {
+        "publisherUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "publisherEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "targetEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "classesStartDate": {
+          "type": "string",
+          "maxLength": 30,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "semester": {
+          "type": "integer"
+        },
+        "targetAttendance": {
+          "type": "number"
+        },
+        "subjectCount": {
+          "type": "integer"
+        },
+        "slotCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "publisherUid",
+        "publisherEmail",
+        "targetEmail",
+        "classesStartDate",
+        "branch",
+        "semester",
+        "targetAttendance",
+        "subjectCount",
+        "slotCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedPresetSubject": {
+      "title": "SharedPresetSubject",
+      "description": "Course template published into the shared default preset.",
+      "type": "object",
+      "properties": {
+        "publisherUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "publisherEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "targetEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "faculty": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "credits": {
+          "type": "number"
+        },
+        "targetPercentage": {
+          "type": "number"
+        },
+        "colorHex": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "gradePoint": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "publisherUid",
+        "publisherEmail",
+        "targetEmail",
+        "code",
+        "name",
+        "faculty",
+        "credits",
+        "targetPercentage",
+        "colorHex",
+        "gradePoint",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedPresetSlot": {
+      "title": "SharedPresetSlot",
+      "description": "Timetable class slot template published into the shared default preset.",
+      "type": "object",
+      "properties": {
+        "publisherUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "publisherEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "targetEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subjectName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "subjectCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "dayOfWeek": {
+          "type": "string",
+          "enum": ["MON", "TUE", "WED", "THU", "FRI"]
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+        },
+        "room": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "slotType": {
+          "type": "string",
+          "enum": ["LECTURE", "LAB", "TUTORIAL"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "publisherUid",
+        "publisherEmail",
+        "targetEmail",
+        "subjectId",
+        "subjectName",
+        "subjectCode",
+        "dayOfWeek",
+        "startTime",
+        "endTime",
+        "room",
+        "slotType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FileAttachment": {
+      "title": "FileAttachment",
+      "description": "Synced PDF or document attachment payload for notes and assignments.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "sizeBytes": {
+          "type": "integer"
+        },
+        "contentBase64": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 700000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "fileName",
+        "mimeType",
+        "sizeBytes",
+        "contentBase64",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -668,6 +967,10 @@
       "schema": { "$ref": "#/entities/StudyMaterial" },
       "description": "Student notes and study material links."
     },
+    "/students/{studentId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/FileAttachment" },
+      "description": "Synced PDF and document attachments for notes and assignments."
+    },
     "/students/{studentId}/roadmap/{milestoneId}": {
       "schema": { "$ref": "#/entities/RoadmapMilestone" },
       "description": "AI & Data Science learning roadmap milestones."
@@ -687,6 +990,18 @@
     "/students/{studentId}/holidays/{holidayId}": {
       "schema": { "$ref": "#/entities/Holiday" },
       "description": "Declared college holidays excluded from attendance."
+    },
+    "/sharedPresets/{presetId}": {
+      "schema": { "$ref": "#/entities/SharedPreset" },
+      "description": "Verified email-locked default courses and timetable preset metadata."
+    },
+    "/sharedPresets/{presetId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/SharedPresetSubject" },
+      "description": "Course items in the shared default preset."
+    },
+    "/sharedPresets/{presetId}/timetable/{slotId}": {
+      "schema": { "$ref": "#/entities/SharedPresetSlot" },
+      "description": "Weekly timetable slots in the shared default preset."
     }
   }
 }

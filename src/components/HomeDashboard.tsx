@@ -30,6 +30,8 @@ import {
   Exam,
   Holiday,
   NavSection,
+  SHARED_PRESET_CONFIG,
+  SharedPresetInfo,
   StudentNotification,
   StudentProfile,
   Subject,
@@ -46,6 +48,10 @@ interface HomeDashboardProps {
   attendanceLogs: AttendanceLog[];
   holidays: Holiday[];
   seeding: boolean;
+  isPresetRecipient: boolean;
+  sharedPresetInfo: SharedPresetInfo | null;
+  presetBusy: boolean;
+  onApplySharedDefault: () => Promise<{ applied: boolean; addedSubjects: number; addedSlots: number }>;
   onLoadStarter: () => Promise<void>;
   onLogDailyAttendance: (
     subject: Subject,
@@ -70,6 +76,8 @@ const JS_DAY_TO_CODE: Record<number, DayOfWeek | null> = {
   5: 'FRI',
   6: null,
 };
+
+const DAYS_ORDER: DayOfWeek[] = ['MON', 'TUE', 'WED', 'THU', 'FRI'];
 
 const DAY_LABELS: Record<DayOfWeek, string> = {
   MON: 'Monday',
@@ -97,6 +105,10 @@ export function HomeDashboard({
   attendanceLogs,
   holidays,
   seeding,
+  isPresetRecipient,
+  sharedPresetInfo,
+  presetBusy,
+  onApplySharedDefault,
   onLoadStarter,
   onLogDailyAttendance,
   onDeleteAttendanceLog,
@@ -115,6 +127,7 @@ export function HomeDashboard({
   const todayDayIdx = useMemo(() => new Date().getDay(), []);
   const todayCode: DayOfWeek | null = JS_DAY_TO_CODE[todayDayIdx] ?? null;
   const isTodayWeekend = todayCode === null;
+  const [timetableTab, setTimetableTab] = useState<'ALL' | DayOfWeek>(() => todayCode ?? 'MON');
 
   const todayHoliday = useMemo(
     () => holidays.find((h) => h.date === todayIso) ?? null,
@@ -273,21 +286,36 @@ export function HomeDashboard({
         <div className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div className="space-y-1.5 max-w-xl">
             <h2 className="text-lg font-semibold text-slate-900">
-              Set up your B.Tech AI &amp; Data Science semester
+              {isPresetRecipient && sharedPresetInfo
+                ? `Load shared courses & timetable (${sharedPresetInfo.subjectCount} courses)`
+                : 'Set up your B.Tech AI & Data Science semester'}
             </h2>
             <p className="text-sm text-slate-600">
-              Load our pre-built Semester 5 workspace (Machine Learning, Deep Learning, DSA, DBMS, Probability, timetable, assignments, and AI roadmap) or add your own subjects manually.
+              {isPresetRecipient && sharedPresetInfo
+                ? `${SHARED_PRESET_CONFIG.PUBLISHER_EMAIL} shared ${sharedPresetInfo.subjectCount} courses and ${sharedPresetInfo.slotCount} Mon–Fri classes as your default schedule.`
+                : 'Load our pre-built Semester 5 workspace (Machine Learning, Deep Learning, DSA, DBMS, Probability, timetable, assignments, and AI roadmap) or add your own subjects manually.'}
             </p>
           </div>
           <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={onLoadStarter}
-              disabled={seeding}
-              className="px-4 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors disabled:opacity-60 whitespace-nowrap cursor-pointer"
-            >
-              {seeding ? 'Initializing...' : 'Load Starter Pack'}
-            </button>
+            {isPresetRecipient && sharedPresetInfo ? (
+              <button
+                type="button"
+                onClick={onApplySharedDefault}
+                disabled={presetBusy}
+                className="px-4 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors disabled:opacity-60 whitespace-nowrap cursor-pointer"
+              >
+                {presetBusy ? 'Syncing...' : 'Apply Shared Default'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onLoadStarter}
+                disabled={seeding}
+                className="px-4 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors disabled:opacity-60 whitespace-nowrap cursor-pointer"
+              >
+                {seeding ? 'Initializing...' : 'Load Starter Pack'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onNavigate('college', 'subjects')}
@@ -714,6 +742,144 @@ export function HomeDashboard({
                   </div>
                 )}
               </>
+            )}
+          </section>
+
+          {/* Weekly Timetable (Mon–Fri) */}
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Weekly Timetable (Mon–Fri)
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Full class schedule at a glance in 12-hour format
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('college', 'timetable')}
+                className="text-xs font-semibold text-blue-600 hover:text-blue-700 whitespace-nowrap self-start sm:self-auto cursor-pointer"
+              >
+                Edit Timetable
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto">
+              {DAYS_ORDER.map((day) => {
+                const count = timetable.filter((t) => t.dayOfWeek === day).length;
+                const active = timetableTab === day;
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    onClick={() => setTimetableTab(day)}
+                    className={`flex-1 min-w-[54px] px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {day}
+                    {day === todayCode ? ' · Today' : count > 0 ? ` (${count})` : ''}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setTimetableTab('ALL')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  timetableTab === 'ALL'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                All Week
+              </button>
+            </div>
+
+            {timetable.length === 0 ? (
+              <div className="py-6 text-center space-y-2">
+                <Calendar className="w-7 h-7 text-slate-300 mx-auto" />
+                <p className="text-sm font-medium text-slate-700">No timetable classes added yet</p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('college', 'timetable')}
+                  className="text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                >
+                  Add Mon–Fri Schedule
+                </button>
+              </div>
+            ) : timetableTab === 'ALL' ? (
+              <div className="space-y-4">
+                {DAYS_ORDER.map((day) => {
+                  const slots = timetable.filter((s) => s.dayOfWeek === day);
+                  if (slots.length === 0) return null;
+                  return (
+                    <div key={day} className="space-y-1.5">
+                      <div className="text-xs font-semibold text-slate-500 flex items-center gap-2">
+                        <span>{DAY_LABELS[day]}</span>
+                        {day === todayCode && (
+                          <span className="text-blue-600">· Today</span>
+                        )}
+                      </div>
+                      <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl px-3.5">
+                        {slots.map((slot) => (
+                          <div
+                            key={slot.id}
+                            className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 truncate">
+                                {slot.subjectCode} · {slot.subjectName}
+                              </p>
+                              <p className="text-slate-500 mt-0.5">
+                                {slot.room || 'TBA'} · {slot.slotType}
+                              </p>
+                            </div>
+                            <span className="font-mono tabular-nums text-slate-700 font-medium shrink-0">
+                              {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              (() => {
+                const slots = timetable.filter((s) => s.dayOfWeek === timetableTab);
+                if (slots.length === 0) {
+                  return (
+                    <p className="text-xs text-slate-500 py-5 text-center">
+                      No classes scheduled on {DAY_LABELS[timetableTab]}.
+                    </p>
+                  );
+                }
+                return (
+                  <div className="divide-y divide-slate-100">
+                    {slots.map((slot) => (
+                      <div
+                        key={slot.id}
+                        className="py-3 first:pt-1 last:pb-0 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-sm font-semibold text-slate-900 truncate">
+                            {slot.subjectCode} · {slot.subjectName}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {slot.room || 'TBA'} · {slot.slotType}
+                          </p>
+                        </div>
+                        <span className="text-xs font-mono font-semibold tabular-nums text-slate-700 shrink-0">
+                          {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()
             )}
           </section>
 

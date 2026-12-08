@@ -183,6 +183,10 @@ function CampusOSWorkspace() {
                   attendanceLogs={campus.attendanceLogs}
                   holidays={campus.holidays}
                   seeding={campus.seeding}
+                  isPresetRecipient={campus.isPresetRecipient}
+                  sharedPresetInfo={campus.sharedPresetInfo}
+                  presetBusy={campus.presetBusy}
+                  onApplySharedDefault={campus.applySharedDefault}
                   onLoadStarter={campus.loadStarterWorkspace}
                   onLogDailyAttendance={campus.logDailyAttendance}
                   onDeleteAttendanceLog={campus.deleteAttendanceLog}
@@ -218,13 +222,16 @@ function CampusOSWorkspace() {
                   onAddTimetableSlot={campus.addTimetableSlot}
                   onDeleteTimetableSlot={campus.deleteTimetableSlot}
                   onAddAssignment={campus.addAssignment}
+                  onAttachFileToAssignment={campus.attachFileToAssignment}
                   onUpdateAssignmentStatus={campus.updateAssignmentStatus}
                   onDeleteAssignment={campus.deleteAssignment}
                   onAddExam={campus.addExam}
                   onUpdateExamPrepared={campus.updateExamPrepared}
                   onDeleteExam={campus.deleteExam}
                   onAddNote={campus.addNote}
+                  onAttachFileToNote={campus.attachFileToNote}
                   onDeleteNote={campus.deleteNote}
+                  onResolveAttachment={campus.resolveAttachmentBlob}
                   onAskTutor={handleAskTutor}
                 />
               )}
@@ -258,7 +265,14 @@ function CampusOSWorkspace() {
                 <ProfileView
                   profile={campus.profile}
                   subjects={campus.subjects}
+                  timetable={campus.timetable}
                   notifications={campus.notifications}
+                  isPresetPublisher={campus.isPresetPublisher}
+                  isPresetRecipient={campus.isPresetRecipient}
+                  sharedPresetInfo={campus.sharedPresetInfo}
+                  presetBusy={campus.presetBusy}
+                  onPublishDefault={campus.publishDefaultForRecipient}
+                  onApplySharedDefault={campus.applySharedDefault}
                   onUpdateProfile={campus.updateProfile}
                   onCreateNotification={campus.createNotification}
                   onMarkNotificationRead={campus.markNotificationRead}

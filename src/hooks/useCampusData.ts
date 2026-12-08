@@ -4,6 +4,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   limit,
   onSnapshot,
   orderBy,
@@ -17,11 +18,27 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { isValidHttpUrl } from '../lib/bunkCalculator';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { ensureStudentProfile, seedBTechStarterWorkspace } from '../lib/seedCampusData';
+import {
+  base64ToBlob,
+  deleteLocalFile,
+  fileToBase64,
+  getLocalFile,
+  inferMimeType,
+  MAX_ATTACHMENT_FILE_BYTES,
+  MAX_SYNCED_FILE_BYTES,
+  saveLocalFile,
+} from '../lib/localFiles';
+import {
+  applySharedDefaultPreset,
+  ensureStudentProfile,
+  publishSharedDefaultPreset,
+  seedBTechStarterWorkspace,
+} from '../lib/seedCampusData';
 import {
   AiChatMessage,
   Assignment,
   AssignmentStatus,
+  AttachmentStorageMode,
   AttendanceLog,
   AttendanceLogStatus,
   DayOfWeek,
@@ -35,6 +52,8 @@ import {
   NotificationCategory,
   PriorityLevel,
   RoadmapMilestone,
+  SHARED_PRESET_CONFIG,
+  SharedPresetInfo,
   SlotType,
   StudentNotification,
   StudentProfile,
@@ -49,6 +68,8 @@ export function useCampusData() {
 
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
+  const [presetBusy, setPresetBusy] = useState(false);
+  const [sharedPresetInfo, setSharedPresetInfo] = useState<SharedPresetInfo | null>(null);
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [timetable, setTimetable] = useState<TimetableSlot[]>([]);
@@ -61,10 +82,15 @@ export function useCampusData() {
   const [attendanceLogs, setAttendanceLogs] = useState<AttendanceLog[]>([]);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
 
+  const normalizedEmail = user?.email?.toLowerCase() ?? '';
+  const isPresetPublisher = normalizedEmail === SHARED_PRESET_CONFIG.PUBLISHER_EMAIL;
+  const isPresetRecipient = normalizedEmail === SHARED_PRESET_CONFIG.RECIPIENT_EMAIL;
+
   useEffect(() => {
     if (!authReady) return;
     if (!uid || !user) {
       setProfile(null);
+      setSharedPresetInfo(null);
       setSubjects([]);
       setTimetable([]);
       setAssignments([]);
@@ -83,7 +109,18 @@ export function useCampusData() {
     setLoading(true);
 
     ensureStudentProfile(user)
-      .then((loaded) => {
+      .then(async (loaded) => {
+        if (cancelled) return;
+        if (
+          (user.email?.toLowerCase() ?? '') === SHARED_PRESET_CONFIG.RECIPIENT_EMAIL &&
+          !loaded.seededDemo
+        ) {
+          try {
+            await applySharedDefaultPreset(user.uid, user.email);
+          } catch {
+            // Preset may not be published yet; recipient can apply manually later.
+          }
+        }
         if (!cancelled) {
           setProfile(loaded);
           setLoading(false);
@@ -97,6 +134,33 @@ export function useCampusData() {
       });
 
     const unsubs: Array<() => void> = [];
+
+    if (
+      (user.email?.toLowerCase() ?? '') === SHARED_PRESET_CONFIG.PUBLISHER_EMAIL ||
+      (user.email?.toLowerCase() ?? '') === SHARED_PRESET_CONFIG.RECIPIENT_EMAIL
+    ) {
+      unsubs.push(
+        onSnapshot(
+          doc(db, 'sharedPresets', SHARED_PRESET_CONFIG.PRESET_ID),
+          (snap) => {
+            if (snap.exists()) {
+              setSharedPresetInfo({
+                id: snap.id,
+                ...(snap.data() as Omit<SharedPresetInfo, 'id'>),
+              });
+            } else {
+              setSharedPresetInfo(null);
+            }
+          },
+          (err) =>
+            handleFirestoreError(
+              err,
+              OperationType.GET,
+              `sharedPresets/${SHARED_PRESET_CONFIG.PRESET_ID}`
+            )
+        )
+      );
+    }
 
     unsubs.push(
       onSnapshot(
@@ -255,6 +319,28 @@ export function useCampusData() {
       setSeeding(false);
     }
   }, [uid]);
+
+  const publishDefaultForRecipient = useCallback(async () => {
+    if (!user) return null;
+    setPresetBusy(true);
+    try {
+      const updated = await publishSharedDefaultPreset(user, profile, subjects, timetable);
+      setSharedPresetInfo(updated);
+      return updated;
+    } finally {
+      setPresetBusy(false);
+    }
+  }, [user, profile, subjects, timetable]);
+
+  const applySharedDefault = useCallback(async () => {
+    if (!user || !uid) return { applied: false, addedSubjects: 0, addedSlots: 0 };
+    setPresetBusy(true);
+    try {
+      return await applySharedDefaultPreset(uid, user.email);
+    } finally {
+      setPresetBusy(false);
+    }
+  }, [user, uid]);
 
   const updateProfile = useCallback(
     async (patch: {
@@ -464,6 +550,94 @@ export function useCampusData() {
     [uid]
   );
 
+  const uploadAttachmentForStudent = useCallback(
+    async (file: File) => {
+      if (!uid) throw new Error('Sign in required to attach files.');
+      if (file.size <= 0) {
+        throw new Error('Selected file is empty.');
+      }
+      if (file.size > MAX_ATTACHMENT_FILE_BYTES) {
+        throw new Error('File must be 25 MB or smaller.');
+      }
+      const attachmentId = `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      const attachmentName = (file.name.trim() || 'document').slice(0, 180);
+      const attachmentMimeType = inferMimeType(file).slice(0, 120);
+      const attachmentSize = Math.round(file.size);
+
+      await saveLocalFile(attachmentId, file, attachmentName, attachmentMimeType);
+
+      let attachmentStorage: AttachmentStorageMode = 'LOCAL';
+      if (attachmentSize <= MAX_SYNCED_FILE_BYTES) {
+        const contentBase64 = await fileToBase64(file);
+        if (contentBase64.length > 0 && contentBase64.length <= 700000) {
+          const attPath = `students/${uid}/attachments/${attachmentId}`;
+          try {
+            await setDoc(doc(db, 'students', uid, 'attachments', attachmentId), {
+              ownerId: uid,
+              fileName: attachmentName,
+              mimeType: attachmentMimeType,
+              sizeBytes: attachmentSize,
+              contentBase64,
+              createdAt: serverTimestamp(),
+            });
+            attachmentStorage = 'SYNCED';
+          } catch (err) {
+            handleFirestoreError(err, OperationType.CREATE, attPath);
+          }
+        }
+      }
+
+      return {
+        attachmentId,
+        attachmentName,
+        attachmentMimeType,
+        attachmentSize,
+        attachmentStorage,
+      };
+    },
+    [uid]
+  );
+
+  const resolveAttachmentBlob = useCallback(
+    async (
+      attachmentId: string,
+      mimeType?: string,
+      storage?: AttachmentStorageMode
+    ): Promise<{ blob: Blob; name: string; mimeType: string } | null> => {
+      const local = await getLocalFile(attachmentId);
+      if (local) {
+        return {
+          blob: local.blob,
+          name: local.name,
+          mimeType: local.mimeType || mimeType || 'application/octet-stream',
+        };
+      }
+      if (storage === 'SYNCED' && uid) {
+        const attPath = `students/${uid}/attachments/${attachmentId}`;
+        try {
+          const snap = await getDoc(doc(db, 'students', uid, 'attachments', attachmentId));
+          if (!snap.exists()) return null;
+          const data = snap.data() as {
+            fileName: string;
+            mimeType: string;
+            contentBase64: string;
+          };
+          const blob = base64ToBlob(data.contentBase64, data.mimeType || mimeType || 'application/octet-stream');
+          await saveLocalFile(attachmentId, blob, data.fileName, data.mimeType);
+          return {
+            blob,
+            name: data.fileName,
+            mimeType: data.mimeType,
+          };
+        } catch (err) {
+          handleFirestoreError(err, OperationType.GET, attPath);
+        }
+      }
+      return null;
+    },
+    [uid]
+  );
+
   const addAssignment = useCallback(
     async (input: {
       subjectId: string;
@@ -472,12 +646,14 @@ export function useCampusData() {
       description: string;
       dueDate: string;
       priority: PriorityLevel;
+      file?: File | null;
     }) => {
       if (!uid) return;
       const title = input.title.trim().slice(0, FIELD_LIMITS.TITLE_MAX);
       if (!title || !FIELD_LIMITS.DATE_REGEX.test(input.dueDate)) {
         throw new Error('Assignment title and valid YYYY-MM-DD due date are required.');
       }
+      const attachmentMeta = input.file ? await uploadAttachmentForStudent(input.file) : null;
       const path = `students/${uid}/assignments`;
       try {
         await addDoc(collection(db, path), {
@@ -489,6 +665,7 @@ export function useCampusData() {
           dueDate: input.dueDate,
           priority: input.priority,
           status: 'PENDING' as AssignmentStatus,
+          ...(attachmentMeta ?? {}),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -496,7 +673,31 @@ export function useCampusData() {
         handleFirestoreError(err, OperationType.CREATE, path);
       }
     },
-    [uid]
+    [uid, uploadAttachmentForStudent]
+  );
+
+  const attachFileToAssignment = useCallback(
+    async (assignmentId: string, file: File) => {
+      if (!uid) return;
+      const existing = assignments.find((a) => a.id === assignmentId);
+      const attachmentMeta = await uploadAttachmentForStudent(file);
+      const path = `students/${uid}/assignments/${assignmentId}`;
+      try {
+        await updateDoc(doc(db, 'students', uid, 'assignments', assignmentId), {
+          ...attachmentMeta,
+          updatedAt: serverTimestamp(),
+        });
+        if (existing?.attachmentId) {
+          await deleteLocalFile(existing.attachmentId);
+          if (existing.attachmentStorage === 'SYNCED') {
+            await deleteDoc(doc(db, 'students', uid, 'attachments', existing.attachmentId)).catch(() => {});
+          }
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid, assignments, uploadAttachmentForStudent]
   );
 
   const updateAssignmentStatus = useCallback(
@@ -518,14 +719,21 @@ export function useCampusData() {
   const deleteAssignment = useCallback(
     async (assignmentId: string) => {
       if (!uid) return;
+      const existing = assignments.find((a) => a.id === assignmentId);
       const path = `students/${uid}/assignments/${assignmentId}`;
       try {
         await deleteDoc(doc(db, 'students', uid, 'assignments', assignmentId));
+        if (existing?.attachmentId) {
+          await deleteLocalFile(existing.attachmentId);
+          if (existing.attachmentStorage === 'SYNCED') {
+            await deleteDoc(doc(db, 'students', uid, 'attachments', existing.attachmentId)).catch(() => {});
+          }
+        }
       } catch (err) {
         handleFirestoreError(err, OperationType.DELETE, path);
       }
     },
-    [uid]
+    [uid, assignments]
   );
 
   const addExam = useCallback(
@@ -605,6 +813,7 @@ export function useCampusData() {
       content: string;
       resourceUrl: string;
       materialType: MaterialType;
+      file?: File | null;
     }) => {
       if (!uid) return;
       const title = input.title.trim().slice(0, FIELD_LIMITS.TITLE_MAX);
@@ -613,6 +822,7 @@ export function useCampusData() {
       if (!isValidHttpUrl(resourceUrl)) {
         throw new Error('Resource URL must start with http:// or https://');
       }
+      const attachmentMeta = input.file ? await uploadAttachmentForStudent(input.file) : null;
       const path = `students/${uid}/notes`;
       try {
         await addDoc(collection(db, path), {
@@ -623,6 +833,7 @@ export function useCampusData() {
           content: input.content.trim().slice(0, FIELD_LIMITS.CONTENT_MAX),
           resourceUrl,
           materialType: input.materialType,
+          ...(attachmentMeta ?? {}),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -630,20 +841,51 @@ export function useCampusData() {
         handleFirestoreError(err, OperationType.CREATE, path);
       }
     },
-    [uid]
+    [uid, uploadAttachmentForStudent]
+  );
+
+  const attachFileToNote = useCallback(
+    async (noteId: string, file: File) => {
+      if (!uid) return;
+      const existing = notes.find((n) => n.id === noteId);
+      const attachmentMeta = await uploadAttachmentForStudent(file);
+      const path = `students/${uid}/notes/${noteId}`;
+      try {
+        await updateDoc(doc(db, 'students', uid, 'notes', noteId), {
+          ...attachmentMeta,
+          updatedAt: serverTimestamp(),
+        });
+        if (existing?.attachmentId) {
+          await deleteLocalFile(existing.attachmentId);
+          if (existing.attachmentStorage === 'SYNCED') {
+            await deleteDoc(doc(db, 'students', uid, 'attachments', existing.attachmentId)).catch(() => {});
+          }
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [uid, notes, uploadAttachmentForStudent]
   );
 
   const deleteNote = useCallback(
     async (noteId: string) => {
       if (!uid) return;
+      const existing = notes.find((n) => n.id === noteId);
       const path = `students/${uid}/notes/${noteId}`;
       try {
         await deleteDoc(doc(db, 'students', uid, 'notes', noteId));
+        if (existing?.attachmentId) {
+          await deleteLocalFile(existing.attachmentId);
+          if (existing.attachmentStorage === 'SYNCED') {
+            await deleteDoc(doc(db, 'students', uid, 'attachments', existing.attachmentId)).catch(() => {});
+          }
+        }
       } catch (err) {
         handleFirestoreError(err, OperationType.DELETE, path);
       }
     },
-    [uid]
+    [uid, notes]
   );
 
   const addRoadmapMilestone = useCallback(
@@ -1021,6 +1263,10 @@ export function useCampusData() {
   return {
     loading,
     seeding,
+    presetBusy,
+    isPresetPublisher,
+    isPresetRecipient,
+    sharedPresetInfo,
     profile,
     subjects,
     timetable,
@@ -1033,6 +1279,8 @@ export function useCampusData() {
     attendanceLogs,
     holidays,
     loadStarterWorkspace,
+    publishDefaultForRecipient,
+    applySharedDefault,
     updateProfile,
     addSubject,
     markSubjectAttendance,
@@ -1041,13 +1289,16 @@ export function useCampusData() {
     addTimetableSlot,
     deleteTimetableSlot,
     addAssignment,
+    attachFileToAssignment,
     updateAssignmentStatus,
     deleteAssignment,
     addExam,
     updateExamPrepared,
     deleteExam,
     addNote,
+    attachFileToNote,
     deleteNote,
+    resolveAttachmentBlob,
     addRoadmapMilestone,
     updateMilestoneStatus,
     deleteRoadmapMilestone,

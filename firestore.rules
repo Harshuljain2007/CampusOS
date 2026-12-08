@@ -121,7 +121,9 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'ownerId', 'subjectId', 'subjectName', 'title', 'description',
-        'dueDate', 'priority', 'status', 'createdAt', 'updatedAt'
+        'dueDate', 'priority', 'status',
+        'attachmentId', 'attachmentName', 'attachmentMimeType', 'attachmentSize', 'attachmentStorage',
+        'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.ownerId) && data.ownerId == studentId &&
       isValidId(data.subjectId) &&
@@ -131,6 +133,11 @@ service cloud.firestore {
       data.dueDate is string && data.dueDate.size() <= 30 && data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
       data.priority in ['HIGH', 'MEDIUM', 'LOW'] &&
       data.status in ['PENDING', 'IN_PROGRESS', 'COMPLETED'] &&
+      (!('attachmentId' in data) || isValidId(data.attachmentId)) &&
+      (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() >= 1 && data.attachmentName.size() <= 180)) &&
+      (!('attachmentMimeType' in data) || (data.attachmentMimeType is string && data.attachmentMimeType.size() >= 1 && data.attachmentMimeType.size() <= 120)) &&
+      (!('attachmentSize' in data) || (data.attachmentSize is int && data.attachmentSize >= 0 && data.attachmentSize <= 52428800)) &&
+      (!('attachmentStorage' in data) || data.attachmentStorage in ['SYNCED', 'LOCAL']) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -167,7 +174,9 @@ service cloud.firestore {
       ]) &&
       data.keys().hasOnly([
         'ownerId', 'subjectId', 'subjectName', 'title', 'content',
-        'resourceUrl', 'materialType', 'createdAt', 'updatedAt'
+        'resourceUrl', 'materialType',
+        'attachmentId', 'attachmentName', 'attachmentMimeType', 'attachmentSize', 'attachmentStorage',
+        'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.ownerId) && data.ownerId == studentId &&
       isValidId(data.subjectId) &&
@@ -177,8 +186,28 @@ service cloud.firestore {
       data.resourceUrl is string && data.resourceUrl.size() <= 500 &&
       (data.resourceUrl == '' || data.resourceUrl.matches('^https?://.*')) &&
       data.materialType in ['NOTE', 'SLIDES', 'PAPER', 'LINK'] &&
+      (!('attachmentId' in data) || isValidId(data.attachmentId)) &&
+      (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() >= 1 && data.attachmentName.size() <= 180)) &&
+      (!('attachmentMimeType' in data) || (data.attachmentMimeType is string && data.attachmentMimeType.size() >= 1 && data.attachmentMimeType.size() <= 120)) &&
+      (!('attachmentSize' in data) || (data.attachmentSize is int && data.attachmentSize >= 0 && data.attachmentSize <= 52428800)) &&
+      (!('attachmentStorage' in data) || data.attachmentStorage in ['SYNCED', 'LOCAL']) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
+    }
+
+    function isValidAttachment(data, studentId) {
+      return data.keys().hasAll([
+        'ownerId', 'fileName', 'mimeType', 'sizeBytes', 'contentBase64', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'fileName', 'mimeType', 'sizeBytes', 'contentBase64', 'createdAt'
+      ]) &&
+      isValidId(data.ownerId) && data.ownerId == studentId &&
+      data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 180 &&
+      data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120 &&
+      data.sizeBytes is int && data.sizeBytes >= 1 && data.sizeBytes <= 500000 &&
+      data.contentBase64 is string && data.contentBase64.size() >= 1 && data.contentBase64.size() <= 700000 &&
+      data.createdAt is timestamp;
     }
 
     function isValidRoadmapMilestone(data, studentId) {
@@ -261,6 +290,103 @@ service cloud.firestore {
       data.createdAt is timestamp;
     }
 
+    function isPresetPublisher() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'harshuljain923@gmail.com';
+    }
+
+    function isPresetReader() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        (
+          request.auth.token.email == 'harshuljain923@gmail.com' ||
+          request.auth.token.email == 'hunnypamani46@gmail.com'
+        );
+    }
+
+    function parentSharedPresetExists(presetId) {
+      return exists(/databases/$(database)/documents/sharedPresets/$(presetId)) &&
+        get(/databases/$(database)/documents/sharedPresets/$(presetId)).data.targetEmail == 'hunnypamani46@gmail.com';
+    }
+
+    function isValidSharedPreset(data) {
+      return data.keys().hasAll([
+        'publisherUid', 'publisherEmail', 'targetEmail', 'classesStartDate',
+        'branch', 'semester', 'targetAttendance', 'subjectCount', 'slotCount',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'publisherUid', 'publisherEmail', 'targetEmail', 'classesStartDate',
+        'branch', 'semester', 'targetAttendance', 'subjectCount', 'slotCount',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.publisherUid) &&
+      data.publisherEmail == 'harshuljain923@gmail.com' &&
+      data.targetEmail == 'hunnypamani46@gmail.com' &&
+      data.classesStartDate is string && data.classesStartDate.size() <= 30 && data.classesStartDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+      data.branch is string && data.branch.size() >= 1 && data.branch.size() <= 80 &&
+      data.semester is int && data.semester >= 1 && data.semester <= 8 &&
+      (data.targetAttendance is int || data.targetAttendance is float) &&
+      data.targetAttendance >= 50 && data.targetAttendance <= 100 &&
+      data.subjectCount is int && data.subjectCount >= 0 && data.subjectCount <= 30 &&
+      data.slotCount is int && data.slotCount >= 0 && data.slotCount <= 60 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidSharedPresetSubject(data) {
+      return data.keys().hasAll([
+        'publisherUid', 'publisherEmail', 'targetEmail', 'code', 'name',
+        'faculty', 'credits', 'targetPercentage', 'colorHex', 'gradePoint',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'publisherUid', 'publisherEmail', 'targetEmail', 'code', 'name',
+        'faculty', 'credits', 'targetPercentage', 'colorHex', 'gradePoint',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.publisherUid) &&
+      data.publisherEmail == 'harshuljain923@gmail.com' &&
+      data.targetEmail == 'hunnypamani46@gmail.com' &&
+      data.code is string && data.code.size() >= 1 && data.code.size() <= 20 &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+      data.faculty is string && data.faculty.size() <= 80 &&
+      (data.credits is int || data.credits is float) && data.credits >= 1 && data.credits <= 6 &&
+      (data.targetPercentage is int || data.targetPercentage is float) &&
+      data.targetPercentage >= 50 && data.targetPercentage <= 100 &&
+      data.colorHex is string && data.colorHex.size() <= 16 && data.colorHex.matches('^#[0-9a-fA-F]{6}$') &&
+      (data.gradePoint is int || data.gradePoint is float) && data.gradePoint >= 0 && data.gradePoint <= 10 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidSharedPresetSlot(data) {
+      return data.keys().hasAll([
+        'publisherUid', 'publisherEmail', 'targetEmail', 'subjectId',
+        'subjectName', 'subjectCode', 'dayOfWeek', 'startTime', 'endTime',
+        'room', 'slotType', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'publisherUid', 'publisherEmail', 'targetEmail', 'subjectId',
+        'subjectName', 'subjectCode', 'dayOfWeek', 'startTime', 'endTime',
+        'room', 'slotType', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.publisherUid) &&
+      data.publisherEmail == 'harshuljain923@gmail.com' &&
+      data.targetEmail == 'hunnypamani46@gmail.com' &&
+      isValidId(data.subjectId) &&
+      data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 100 &&
+      data.subjectCode is string && data.subjectCode.size() >= 1 && data.subjectCode.size() <= 20 &&
+      data.dayOfWeek in ['MON', 'TUE', 'WED', 'THU', 'FRI'] &&
+      data.startTime is string && data.startTime.size() <= 10 && data.startTime.matches('^[0-2][0-9]:[0-5][0-9]$') &&
+      data.endTime is string && data.endTime.size() <= 10 && data.endTime.matches('^[0-2][0-9]:[0-5][0-9]$') &&
+      data.room is string && data.room.size() <= 40 &&
+      data.slotType in ['LECTURE', 'LAB', 'TUTORIAL'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     match /students/{studentId} {
       allow get: if isValidId(studentId) && isVerifiedOwner(studentId);
       allow list: if isVerifiedOwner(studentId) && existing().uid == request.auth.uid;
@@ -280,6 +406,9 @@ service cloud.firestore {
             'displayName', 'branch', 'semester', 'rollNumber',
             'targetAttendance', 'currentCgpa', 'notificationsEnabled',
             'examAlertsEnabled', 'attendanceAlertsEnabled', 'classesStartDate', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'branch', 'semester', 'targetAttendance', 'classesStartDate', 'seededDemo', 'updatedAt'
           ]) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['seededDemo', 'updatedAt'])
         );
@@ -347,8 +476,14 @@ service cloud.firestore {
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly([
+              'attachmentId', 'attachmentName', 'attachmentMimeType',
+              'attachmentSize', 'attachmentStorage', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
               'subjectId', 'subjectName', 'title', 'description',
-              'dueDate', 'priority', 'status', 'updatedAt'
+              'dueDate', 'priority', 'status',
+              'attachmentId', 'attachmentName', 'attachmentMimeType',
+              'attachmentSize', 'attachmentStorage', 'updatedAt'
             ])
           );
         allow delete: if isValidId(studentId) && isValidId(assignmentId) && isVerifiedOwner(studentId);
@@ -394,11 +529,31 @@ service cloud.firestore {
           incoming().ownerId == existing().ownerId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'subjectId', 'subjectName', 'title', 'content',
-            'resourceUrl', 'materialType', 'updatedAt'
-          ]);
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'attachmentId', 'attachmentName', 'attachmentMimeType',
+              'attachmentSize', 'attachmentStorage', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'subjectId', 'subjectName', 'title', 'content',
+              'resourceUrl', 'materialType',
+              'attachmentId', 'attachmentName', 'attachmentMimeType',
+              'attachmentSize', 'attachmentStorage', 'updatedAt'
+            ])
+          );
         allow delete: if isValidId(studentId) && isValidId(noteId) && isVerifiedOwner(studentId);
+      }
+
+      match /attachments/{attachmentId} {
+        allow get: if isValidId(studentId) && isValidId(attachmentId) && isVerifiedOwner(studentId);
+        allow list: if isValidId(studentId) && isVerifiedOwner(studentId) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(studentId) && isValidId(attachmentId) &&
+          isVerifiedOwner(studentId) &&
+          isValidAttachment(incoming(), studentId) &&
+          incoming().createdAt == request.time &&
+          parentStudentExists(studentId);
+        allow update: if false;
+        allow delete: if isValidId(studentId) && isValidId(attachmentId) && isVerifiedOwner(studentId);
       }
 
       match /roadmap/{milestoneId} {
@@ -485,6 +640,94 @@ service cloud.firestore {
           parentStudentExists(studentId);
         allow update: if false;
         allow delete: if isValidId(studentId) && isValidId(holidayId) && isVerifiedOwner(studentId);
+      }
+    }
+
+    match /sharedPresets/{presetId} {
+      allow get: if isValidId(presetId) && presetId == 'hunnypamani46_default' && isPresetReader();
+      allow list: if false;
+      allow create: if isValidId(presetId) &&
+        presetId == 'hunnypamani46_default' &&
+        isPresetPublisher() &&
+        isValidSharedPreset(incoming()) &&
+        incoming().publisherUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(presetId) &&
+        presetId == 'hunnypamani46_default' &&
+        isPresetPublisher() &&
+        isValidSharedPreset(incoming()) &&
+        incoming().publisherUid == existing().publisherUid &&
+        incoming().publisherEmail == existing().publisherEmail &&
+        incoming().targetEmail == existing().targetEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'classesStartDate', 'branch', 'semester', 'targetAttendance',
+          'subjectCount', 'slotCount', 'updatedAt'
+        ]);
+      allow delete: if isValidId(presetId) && presetId == 'hunnypamani46_default' && isPresetPublisher();
+
+      match /subjects/{subjectId} {
+        allow get: if isValidId(presetId) && isValidId(subjectId) && presetId == 'hunnypamani46_default' && isPresetReader();
+        allow list: if isValidId(presetId) &&
+          presetId == 'hunnypamani46_default' &&
+          isPresetReader() &&
+          existing().publisherEmail == 'harshuljain923@gmail.com' &&
+          existing().targetEmail == 'hunnypamani46@gmail.com';
+        allow create: if isValidId(presetId) && isValidId(subjectId) &&
+          presetId == 'hunnypamani46_default' &&
+          isPresetPublisher() &&
+          isValidSharedPresetSubject(incoming()) &&
+          incoming().publisherUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentSharedPresetExists(presetId);
+        allow update: if isValidId(presetId) && isValidId(subjectId) &&
+          presetId == 'hunnypamani46_default' &&
+          isPresetPublisher() &&
+          isValidSharedPresetSubject(incoming()) &&
+          incoming().publisherUid == existing().publisherUid &&
+          incoming().publisherEmail == existing().publisherEmail &&
+          incoming().targetEmail == existing().targetEmail &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'code', 'name', 'faculty', 'credits', 'targetPercentage',
+            'colorHex', 'gradePoint', 'updatedAt'
+          ]);
+        allow delete: if isValidId(presetId) && isValidId(subjectId) && presetId == 'hunnypamani46_default' && isPresetPublisher();
+      }
+
+      match /timetable/{slotId} {
+        allow get: if isValidId(presetId) && isValidId(slotId) && presetId == 'hunnypamani46_default' && isPresetReader();
+        allow list: if isValidId(presetId) &&
+          presetId == 'hunnypamani46_default' &&
+          isPresetReader() &&
+          existing().publisherEmail == 'harshuljain923@gmail.com' &&
+          existing().targetEmail == 'hunnypamani46@gmail.com';
+        allow create: if isValidId(presetId) && isValidId(slotId) &&
+          presetId == 'hunnypamani46_default' &&
+          isPresetPublisher() &&
+          isValidSharedPresetSlot(incoming()) &&
+          incoming().publisherUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentSharedPresetExists(presetId);
+        allow update: if isValidId(presetId) && isValidId(slotId) &&
+          presetId == 'hunnypamani46_default' &&
+          isPresetPublisher() &&
+          isValidSharedPresetSlot(incoming()) &&
+          incoming().publisherUid == existing().publisherUid &&
+          incoming().publisherEmail == existing().publisherEmail &&
+          incoming().targetEmail == existing().targetEmail &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'subjectId', 'subjectName', 'subjectCode', 'dayOfWeek',
+            'startTime', 'endTime', 'room', 'slotType', 'updatedAt'
+          ]);
+        allow delete: if isValidId(presetId) && isValidId(slotId) && presetId == 'hunnypamani46_default' && isPresetPublisher();
       }
     }
   }

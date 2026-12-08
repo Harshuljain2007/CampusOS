@@ -111,6 +111,9 @@ export function AiTutorView({
   const [mode, setMode] = useState<TutorMode>('EXPLAIN');
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [pendingPrompt, setPendingPrompt] = useState<{ subject: string; content: string } | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -135,11 +138,10 @@ export function AiTutorView({
 
     setError(null);
     setSending(true);
+    setPendingPrompt({ subject: activeSubject, content: clean });
     setInput('');
 
     try {
-      await onSaveMessage('user', activeSubject, clean);
-
       const token = await getIdToken();
       const studentSummary = profile
         ? `${profile.branch}, Semester ${profile.semester}, Target Attendance ${profile.targetAttendance}%`
@@ -168,10 +170,13 @@ export function AiTutorView({
         throw new Error(data.error || 'Failed to get response from Gemini AI Tutor.');
       }
 
+      await onSaveMessage('user', activeSubject, clean);
       await onSaveMessage('assistant', activeSubject, data.reply);
     } catch (err) {
+      setInput(clean);
       setError(err instanceof Error ? err.message : 'Unable to reach AI Tutor.');
     } finally {
+      setPendingPrompt(null);
       setSending(false);
     }
   };
@@ -326,6 +331,17 @@ export function AiTutorView({
                 </div>
               </div>
             ))
+          )}
+
+          {pendingPrompt && (
+            <div className="flex flex-col items-end">
+              <div className="text-[11px] font-medium text-slate-400 mb-1">
+                You · {pendingPrompt.subject}
+              </div>
+              <div className="max-w-3xl rounded-2xl px-4 py-3 bg-slate-900 text-white text-sm leading-relaxed">
+                <p className="whitespace-pre-wrap">{pendingPrompt.content}</p>
+              </div>
+            </div>
           )}
 
           {sending && (

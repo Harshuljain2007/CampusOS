@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Calculator,
@@ -6,12 +6,16 @@ import {
   CalendarOff,
   Check,
   ClipboardList,
+  Download,
   ExternalLink,
+  Eye,
   FileText,
   GraduationCap,
+  Paperclip,
   Plus,
   Sparkles,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -25,9 +29,11 @@ import {
   partsTo24h,
   simulateAttendance,
 } from '../lib/bunkCalculator';
+import { formatFileSize } from '../lib/localFiles';
 import {
   Assignment,
   AssignmentStatus,
+  AttachmentStorageMode,
   AttendanceLog,
   AttendanceLogStatus,
   CollegeSubTab,
@@ -94,7 +100,9 @@ interface CollegeHubProps {
     description: string;
     dueDate: string;
     priority: PriorityLevel;
+    file?: File | null;
   }) => Promise<void>;
+  onAttachFileToAssignment: (assignmentId: string, file: File) => Promise<void>;
   onUpdateAssignmentStatus: (id: string, status: AssignmentStatus) => Promise<void>;
   onDeleteAssignment: (id: string) => Promise<void>;
   onAddExam: (input: {
@@ -116,8 +124,15 @@ interface CollegeHubProps {
     content: string;
     resourceUrl: string;
     materialType: MaterialType;
+    file?: File | null;
   }) => Promise<void>;
+  onAttachFileToNote: (noteId: string, file: File) => Promise<void>;
   onDeleteNote: (id: string) => Promise<void>;
+  onResolveAttachment: (
+    attachmentId: string,
+    mimeType?: string,
+    storage?: AttachmentStorageMode
+  ) => Promise<{ blob: Blob; name: string; mimeType: string } | null>;
   onAskTutor: (prompt: string, subjectContext: string) => void;
 }
 
@@ -219,13 +234,16 @@ export function CollegeHub({
   onAddTimetableSlot,
   onDeleteTimetableSlot,
   onAddAssignment,
+  onAttachFileToAssignment,
   onUpdateAssignmentStatus,
   onDeleteAssignment,
   onAddExam,
   onUpdateExamPrepared,
   onDeleteExam,
   onAddNote,
+  onAttachFileToNote,
   onDeleteNote,
+  onResolveAttachment,
   onAskTutor,
 }: CollegeHubProps) {
   const { getIdToken } = useAuth();
@@ -270,6 +288,7 @@ export function CollegeHub({
   const [asgDesc, setAsgDesc] = useState('');
   const [asgDate, setAsgDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [asgPriority, setAsgPriority] = useState<PriorityLevel>('HIGH');
+  const [asgFile, setAsgFile] = useState<File | null>(null);
 
   // Exams State
   const [showExamForm, setShowExamForm] = useState(false);
@@ -291,6 +310,22 @@ export function CollegeHub({
   const [noteContent, setNoteContent] = useState('');
   const [noteUrl, setNoteUrl] = useState('');
   const [noteType, setNoteType] = useState<MaterialType>('NOTE');
+  const [noteFile, setNoteFile] = useState<File | null>(null);
+  const [fileBusyId, setFileBusyId] = useState<string | null>(null);
+  const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const [previewFile, setPreviewFile] = useState<{
+    url: string;
+    name: string;
+    mimeType: string;
+  } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (previewFile?.url) {
+        URL.revokeObjectURL(previewFile.url);
+      }
+    };
+  }, [previewFile]);
 
   const simSubject = useMemo(
     () => subjects.find((s) => s.id === simSubjectId) ?? subjects[0] ?? null,
@@ -467,9 +502,11 @@ export function CollegeHub({
         description: asgDesc,
         dueDate: asgDate,
         priority: asgPriority,
+        file: asgFile,
       });
       setAsgTitle('');
       setAsgDesc('');
+      setAsgFile(null);
       setShowAsgForm(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to save assignment.');
@@ -537,15 +574,137 @@ export function CollegeHub({
         content: noteContent,
         resourceUrl: noteUrl,
         materialType: noteType,
+        file: noteFile,
       });
       setNoteTitle('');
       setNoteContent('');
       setNoteUrl('');
+      setNoteFile(null);
       setShowNoteForm(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to save study material.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleQuickAddNoteFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setFormError(null);
+    setFileNotice(null);
+    const chosen =
+      subjects.find((s) => s.id === (noteSubjectFilter !== 'ALL' ? noteSubjectFilter : noteSubjectId)) ??
+      subjects[0];
+    if (!chosen) {
+      setFormError('Add a subject first before uploading notes or PDF/DOC files.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const files = Array.from(fileList);
+      for (const f of files) {
+        const cleanTitle = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || f.name;
+        const lower = f.name.toLowerCase();
+        const inferredType: MaterialType =
+          lower.endsWith('.ppt') || lower.endsWith('.pptx')
+            ? 'SLIDES'
+            : lower.endsWith('.pdf')
+            ? 'PAPER'
+            : 'NOTE';
+        await onAddNote({
+          subjectId: chosen.id,
+          subjectName: chosen.name,
+          title: cleanTitle.slice(0, 160),
+          content: `Attached document: ${f.name} (${formatFileSize(f.size)})`,
+          resourceUrl: '',
+          materialType: inferredType,
+          file: f,
+        });
+      }
+      setFileNotice(`Uploaded ${files.length} ${files.length === 1 ? 'file' : 'files'} to ${chosen.code} · ${chosen.name}.`);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to upload file.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleQuickPickAssignmentFile = (file: File | null) => {
+    if (!file) return;
+    setAsgFile(file);
+    if (!asgTitle.trim()) {
+      const cleanTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      if (cleanTitle) setAsgTitle(cleanTitle.slice(0, 160));
+    }
+    setShowAsgForm(true);
+  };
+
+  const handleAttachExistingAssignment = async (assignmentId: string, file: File | null) => {
+    if (!file) return;
+    setFormError(null);
+    setFileBusyId(assignmentId);
+    try {
+      await onAttachFileToAssignment(assignmentId, file);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to attach file.');
+    } finally {
+      setFileBusyId(null);
+    }
+  };
+
+  const handleAttachExistingNote = async (noteId: string, file: File | null) => {
+    if (!file) return;
+    setFormError(null);
+    setFileBusyId(noteId);
+    try {
+      await onAttachFileToNote(noteId, file);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to attach file.');
+    } finally {
+      setFileBusyId(null);
+    }
+  };
+
+  const handleOpenOrDownloadAttachment = async (
+    itemId: string,
+    attachmentId: string,
+    attachmentName: string,
+    mimeType?: string,
+    storage?: AttachmentStorageMode,
+    forceDownload = false
+  ) => {
+    setFormError(null);
+    setFileBusyId(itemId);
+    try {
+      const resolved = await onResolveAttachment(attachmentId, mimeType, storage);
+      if (!resolved) {
+        setFormError(
+          `"${attachmentName}" was uploaded on another device (over 480 KB local limit). Re-attach it on this device or add a Drive link.`
+        );
+        return;
+      }
+      const url = URL.createObjectURL(resolved.blob);
+      const isPreviewable =
+        !forceDownload &&
+        (resolved.mimeType === 'application/pdf' ||
+          resolved.mimeType.startsWith('image/') ||
+          resolved.mimeType.startsWith('text/'));
+
+      if (isPreviewable) {
+        setPreviewFile({ url, name: resolved.name, mimeType: resolved.mimeType });
+      } else {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = resolved.name || attachmentName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to open file.');
+    } finally {
+      setFileBusyId(null);
     }
   };
 
@@ -1531,14 +1690,29 @@ export function CollegeHub({
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowAsgForm((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>New Assignment</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-800 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap">
+                <Upload className="w-4 h-4 text-blue-600" />
+                <span>Add Files (PDF / DOC)</span>
+                <input
+                  type="file"
+                  accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp"
+                  className="sr-only"
+                  onChange={(e) => {
+                    handleQuickPickAssignmentFile(e.target.files?.[0] ?? null);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowAsgForm((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>New Assignment</span>
+              </button>
+            </div>
           </div>
 
           {showAsgForm && (
@@ -1609,10 +1783,46 @@ export function CollegeHub({
                 />
               </label>
 
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium text-slate-700">
+                  Attach Assignment File (PDF, DOC, DOCX, PPT, Image)
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 cursor-pointer">
+                    <Paperclip className="w-3.5 h-3.5 text-blue-600" />
+                    <span>{asgFile ? 'Change File' : 'Choose PDF / DOC'}</span>
+                    <input
+                      type="file"
+                      accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp"
+                      className="sr-only"
+                      onChange={(e) => setAsgFile(e.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                  {asgFile && (
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900">
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span className="font-medium truncate max-w-[220px]">{asgFile.name}</span>
+                      <span className="text-blue-600 tabular-nums">({formatFileSize(asgFile.size)})</span>
+                      <button
+                        type="button"
+                        aria-label="Remove selected file"
+                        onClick={() => setAsgFile(null)}
+                        className="text-blue-700 hover:text-red-600 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowAsgForm(false)}
+                  onClick={() => {
+                    setAsgFile(null);
+                    setShowAsgForm(false);
+                  }}
                   className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
                 >
                   Cancel
@@ -1636,72 +1846,142 @@ export function CollegeHub({
             ) : (
               filteredAssignments.map((asg) => {
                 const daysLeft = daysUntilDate(asg.dueDate);
+                const busyFile = fileBusyId === asg.id;
                 return (
                   <div
                     key={asg.id}
-                    className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    className="p-4 sm:p-5 flex flex-col gap-3"
                   >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                        <span className="font-medium text-slate-700">{asg.subjectName}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="tabular-nums">
-                          Due {asg.dueDate} (
-                          {daysLeft < 0
-                            ? `${Math.abs(daysLeft)}d overdue`
-                            : daysLeft === 0
-                            ? 'Today'
-                            : `${daysLeft}d left`}
-                          )
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span
-                          className={`font-semibold ${
-                            asg.priority === 'HIGH'
-                              ? 'text-red-600'
-                              : asg.priority === 'MEDIUM'
-                              ? 'text-amber-600'
-                              : 'text-slate-600'
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                          <span className="font-medium text-slate-700">{asg.subjectName}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">
+                            Due {asg.dueDate} (
+                            {daysLeft < 0
+                              ? `${Math.abs(daysLeft)}d overdue`
+                              : daysLeft === 0
+                              ? 'Today'
+                              : `${daysLeft}d left`}
+                            )
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={`font-semibold ${
+                              asg.priority === 'HIGH'
+                                ? 'text-red-600'
+                                : asg.priority === 'MEDIUM'
+                                ? 'text-amber-600'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            {asg.priority}
+                          </span>
+                        </div>
+                        <p
+                          className={`text-sm sm:text-base font-semibold ${
+                            asg.status === 'COMPLETED'
+                              ? 'line-through text-slate-400'
+                              : 'text-slate-900'
                           }`}
                         >
-                          {asg.priority}
-                        </span>
+                          {asg.title}
+                        </p>
+                        {asg.description && (
+                          <p className="text-xs text-slate-600 max-w-2xl">{asg.description}</p>
+                        )}
                       </div>
-                      <p
-                        className={`text-sm sm:text-base font-semibold ${
-                          asg.status === 'COMPLETED'
-                            ? 'line-through text-slate-400'
-                            : 'text-slate-900'
-                        }`}
-                      >
-                        {asg.title}
-                      </p>
-                      {asg.description && (
-                        <p className="text-xs text-slate-600 max-w-2xl">{asg.description}</p>
-                      )}
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap">
+                          <Paperclip className="w-3.5 h-3.5 text-blue-600" />
+                          <span>{busyFile ? 'Uploading...' : asg.attachmentId ? 'Replace File' : 'Add File'}</span>
+                          <input
+                            type="file"
+                            disabled={busyFile}
+                            accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp"
+                            className="sr-only"
+                            onChange={(e) => {
+                              handleAttachExistingAssignment(asg.id, e.target.files?.[0] ?? null);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                        <select
+                          value={asg.status}
+                          onChange={(e) =>
+                            onUpdateAssignmentStatus(asg.id, e.target.value as AssignmentStatus)
+                          }
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white text-slate-800 cursor-pointer"
+                        >
+                          <option value="PENDING">Pending</option>
+                          <option value="IN_PROGRESS">In Progress</option>
+                          <option value="COMPLETED">Completed</option>
+                        </select>
+                        <button
+                          type="button"
+                          aria-label="Delete assignment"
+                          onClick={() => onDeleteAssignment(asg.id)}
+                          className="p-2 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <select
-                        value={asg.status}
-                        onChange={(e) =>
-                          onUpdateAssignmentStatus(asg.id, e.target.value as AssignmentStatus)
-                        }
-                        className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white text-slate-800 cursor-pointer"
-                      >
-                        <option value="PENDING">Pending</option>
-                        <option value="IN_PROGRESS">In Progress</option>
-                        <option value="COMPLETED">Completed</option>
-                      </select>
-                      <button
-                        type="button"
-                        aria-label="Delete assignment"
-                        onClick={() => onDeleteAssignment(asg.id)}
-                        className="p-2 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                    {asg.attachmentId && asg.attachmentName && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                          <span className="font-semibold text-slate-900 truncate">
+                            {asg.attachmentName}
+                          </span>
+                          <span className="text-slate-500 tabular-nums shrink-0">
+                            {formatFileSize(asg.attachmentSize)} ·{' '}
+                            {asg.attachmentStorage === 'SYNCED' ? 'Cloud Synced' : 'This Device'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={busyFile}
+                            onClick={() =>
+                              handleOpenOrDownloadAttachment(
+                                asg.id,
+                                asg.attachmentId!,
+                                asg.attachmentName!,
+                                asg.attachmentMimeType,
+                                asg.attachmentStorage,
+                                false
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 hover:bg-slate-100 font-semibold cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Open</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyFile}
+                            onClick={() =>
+                              handleOpenOrDownloadAttachment(
+                                asg.id,
+                                asg.attachmentId!,
+                                asg.attachmentName!,
+                                asg.attachmentMimeType,
+                                asg.attachmentStorage,
+                                true
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 text-white hover:bg-blue-700 font-semibold cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Download</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })
@@ -1978,15 +2258,45 @@ export function CollegeHub({
               ))}
             </select>
 
-            <button
-              type="button"
-              onClick={() => setShowNoteForm((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Note / Material</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-800 text-xs font-semibold hover:bg-slate-50 cursor-pointer whitespace-nowrap">
+                <Upload className="w-4 h-4 text-blue-600" />
+                <span>{saving ? 'Uploading...' : 'Add Files (PDF / DOC)'}</span>
+                <input
+                  type="file"
+                  multiple
+                  disabled={saving}
+                  accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp"
+                  className="sr-only"
+                  onChange={(e) => {
+                    handleQuickAddNoteFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowNoteForm((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Note / Material</span>
+              </button>
+            </div>
           </div>
+
+          {fileNotice && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between gap-3">
+              <span>{fileNotice}</span>
+              <button
+                type="button"
+                onClick={() => setFileNotice(null)}
+                className="p-1 text-emerald-700 hover:text-emerald-900 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {showNoteForm && (
             <form
@@ -2047,22 +2357,58 @@ export function CollegeHub({
                 />
               </label>
 
-              <label className="block space-y-1 text-xs font-medium text-slate-700">
-                <span>Reference Link (optional, https://)</span>
-                <input
-                  type="url"
-                  maxLength={500}
-                  placeholder="https://arxiv.org/abs/..."
-                  value={noteUrl}
-                  onChange={(e) => setNoteUrl(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-                />
-              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block space-y-1 text-xs font-medium text-slate-700">
+                  <span>Reference Link (optional, https://)</span>
+                  <input
+                    type="url"
+                    maxLength={500}
+                    placeholder="https://arxiv.org/abs/..."
+                    value={noteUrl}
+                    onChange={(e) => setNoteUrl(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                  />
+                </label>
+
+                <div className="space-y-1">
+                  <span className="block text-xs font-medium text-slate-700">
+                    Attach PDF / DOC / Slides (optional)
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 cursor-pointer">
+                      <Paperclip className="w-3.5 h-3.5 text-blue-600" />
+                      <span>{noteFile ? 'Change File' : 'Choose File'}</span>
+                      <input
+                        type="file"
+                        accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp"
+                        className="sr-only"
+                        onChange={(e) => setNoteFile(e.target.files?.[0] ?? null)}
+                      />
+                    </label>
+                    {noteFile && (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900">
+                        <span className="truncate max-w-[160px] font-medium">{noteFile.name}</span>
+                        <span className="text-blue-600 tabular-nums">({formatFileSize(noteFile.size)})</span>
+                        <button
+                          type="button"
+                          onClick={() => setNoteFile(null)}
+                          className="text-blue-700 hover:text-red-600 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
 
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowNoteForm(false)}
+                  onClick={() => {
+                    setNoteFile(null);
+                    setShowNoteForm(false);
+                  }}
                   className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
                 >
                   Cancel
@@ -2084,64 +2430,188 @@ export function CollegeHub({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredNotes.map((item) => (
-                <div
-                  key={item.id}
-                  className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="text-xs text-slate-500">
-                        {item.subjectName} · {item.materialType}
+              {filteredNotes.map((item) => {
+                const busyFile = fileBusyId === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="text-xs text-slate-500">
+                          {item.subjectName} · {item.materialType}
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="Delete note"
+                          onClick={() => onDeleteNote(item.id)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
+                      <h3 className="text-base font-semibold text-slate-900">{item.title}</h3>
+                      {item.content && (
+                        <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap">
+                          {item.content}
+                        </p>
+                      )}
+
+                      {item.attachmentId && item.attachmentName && (
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                            <span className="font-semibold text-slate-900 truncate">
+                              {item.attachmentName}
+                            </span>
+                            <span className="text-slate-500 tabular-nums shrink-0">
+                              {formatFileSize(item.attachmentSize)}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={busyFile}
+                              onClick={() =>
+                                handleOpenOrDownloadAttachment(
+                                  item.id,
+                                  item.attachmentId!,
+                                  item.attachmentName!,
+                                  item.attachmentMimeType,
+                                  item.attachmentStorage,
+                                  false
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 hover:bg-slate-100 font-semibold cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>Open</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyFile}
+                              onClick={() =>
+                                handleOpenOrDownloadAttachment(
+                                  item.id,
+                                  item.attachmentId!,
+                                  item.attachmentName!,
+                                  item.attachmentMimeType,
+                                  item.attachmentStorage,
+                                  true
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 text-white hover:bg-blue-700 font-semibold cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Download</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                       <button
                         type="button"
-                        aria-label="Delete note"
-                        onClick={() => onDeleteNote(item.id)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
+                        onClick={() =>
+                          onAskTutor(
+                            `Explain and expand on these study notes titled "${item.title}":\n${item.content}`,
+                            item.subjectName
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Ask AI Tutor</span>
                       </button>
+
+                      <div className="flex items-center gap-3">
+                        <label className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-blue-600 cursor-pointer">
+                          <Paperclip className="w-3.5 h-3.5" />
+                          <span>{busyFile ? 'Uploading...' : item.attachmentId ? 'Replace File' : 'Add File'}</span>
+                          <input
+                            type="file"
+                            disabled={busyFile}
+                            accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp"
+                            className="sr-only"
+                            onChange={(e) => {
+                              handleAttachExistingNote(item.id, e.target.files?.[0] ?? null);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                        {item.resourceUrl && isValidHttpUrl(item.resourceUrl) && (
+                          <a
+                            href={item.resourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-slate-900"
+                          >
+                            <span>Open Resource</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                      </div>
                     </div>
-                    <h3 className="text-base font-semibold text-slate-900">{item.title}</h3>
-                    {item.content && (
-                      <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap">
-                        {item.content}
-                      </p>
-                    )}
                   </div>
-
-                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onAskTutor(
-                          `Explain and expand on these study notes titled "${item.title}":\n${item.content}`,
-                          item.subjectName
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Ask AI Tutor</span>
-                    </button>
-
-                    {item.resourceUrl && isValidHttpUrl(item.resourceUrl) && (
-                      <a
-                        href={item.resourceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-slate-900"
-                      >
-                        <span>Open Resource</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* In-App File Preview Modal (PDF / Image / Text) */}
+      {previewFile && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Preview ${previewFile.name}`}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                <span className="text-sm font-semibold text-slate-900 truncate">
+                  {previewFile.name}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={previewFile.url}
+                  download={previewFile.name}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewFile(null)}
+                  className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 bg-slate-100 flex-1 overflow-auto flex items-center justify-center">
+              {previewFile.mimeType.startsWith('image/') ? (
+                <img
+                  src={previewFile.url}
+                  alt={previewFile.name}
+                  className="max-h-[74vh] max-w-full rounded-xl object-contain"
+                />
+              ) : (
+                <iframe
+                  title={previewFile.name}
+                  src={previewFile.url}
+                  className="w-full h-[74vh] rounded-xl border border-slate-200 bg-white"
+                />
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>
